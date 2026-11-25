@@ -30,6 +30,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     void RunStartup(bool projectOnly = false)
     {
         if (starting) return;
+        CloseReportStudio();
         starting = true; MainMenu.IsEnabled = false; WorkspaceHost.Children.Clear(); context.SelectedProject = null; context.ProjectFile = null;
         AppTitle.Title = Title = "더죤환경기술(주) · 기술진단팀";
         try
@@ -80,6 +81,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             loginRequired = selection.LoginRequired || !server.IsAuthenticated;
             if (accepted && !loginRequired && selection.SelectedProject is { } project)
             {
+                CloseReportStudio();
                 context.SelectedProject = project; context.ProjectFile = selection.ProjectFile; WorkspaceHost.Children.Clear();
                 AppTitle.Title = Title = $"더죤환경기술 · {project.Name}";
             }
@@ -96,7 +98,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     protected override void OnClosing(CancelEventArgs e)
     {
         if (!context.ExitRequested && !context.ConfirmExit(this)) e.Cancel = true;
-        if (!e.Cancel) { context.ExitRequested = true; server.Disconnect(); }
+        if (!e.Cancel) { context.ExitRequested = true; CloseReportStudio(); server.Disconnect(); }
         base.OnClosing(e);
     }
 }

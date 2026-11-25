@@ -1,5 +1,13 @@
 # Jindan modular workbench — ROADMAP66
 
+Report Studio is developed in the separate private repository
+[bti0497-gif/ReportStudio](https://github.com/bti0497-gif/ReportStudio), locally
+`F:/jindan-report-studio`. The WPF host consumes a verified integration package,
+not its source projects; see [integration instructions](docs/report-studio79.md).
+It opens through the authenticated WPF host and a parent-bound session. The older
+WinForms report sources here remain a compatibility baseline; new report work
+belongs in ReportStudio. Editing UI migration and Kordoc remain follow-up work.
+
 Current UI development: [WPF startup76](docs/wpf-startup76.md), a separate native
 WPF + WPF UI host with login and project-picker DLLs connected to the existing
 Firebase service. Use `Jindan.Wpf.slnx` for this limited startup implementation.
@@ -82,9 +90,10 @@ development-certificate message and process-only safeguards are documented in
 
 Dependencies are pinned in `package-lock.json`; .NET projects use local BCL/ref
 packs and a NuGet configuration with no remote source. Do not copy the original
-node_modules or regenerate frozen test goldens to hide a mismatch. Keep worker
-implementation changes in `src/Jindan.Report.Worker/engine`; provenance and new
-source hashes are recorded under `migration/` and `handoff/`.
+node_modules or regenerate frozen test goldens to hide a mismatch. The worker in
+`src/Jindan.Report.Worker/engine` is now the preserved WinForms compatibility baseline;
+new Report Studio engine work belongs in the independent ReportStudio repository.
+Historical provenance and source hashes remain under `migration/` and `handoff/`.
 
 ## Independent acceptance still required
 
