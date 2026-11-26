@@ -14,6 +14,7 @@ namespace Jindan.Fluent.Desktop;
 public partial class App : Application
 {
     IStartupServer? server;
+    private readonly CancellationTokenSource uploads = new();
     protected override void OnStartup(StartupEventArgs e)
     {
         DiagnosticLog.Start();
@@ -28,6 +29,7 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += (_,a) => {if(a.ExceptionObject is Exception ex) DiagnosticLog.Unhandled("AppDomain",ex,a.IsTerminating);};
         TaskScheduler.UnobservedTaskException += (_,a)=>DiagnosticLog.Unhandled("TaskScheduler",a.Exception,false);
         base.OnStartup(e);
+        _ = Task.Run(()=>DiagnosticDriveUploader.RunAsync(AppContext.BaseDirectory,DiagnosticLog.DirectoryPath,uploads.Token));
         Branding.ApplyAccent();
         // This WPF startup uses its own preferences/logs. No legacy workspace migration or account copying.
         var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Deojon", "Jindan", "Wpf");
@@ -50,5 +52,5 @@ public partial class App : Application
             Shutdown(2);
         }
     }
-    protected override void OnExit(ExitEventArgs e) { server?.Dispose(); DiagnosticLog.Close(); base.OnExit(e); }
+    protected override void OnExit(ExitEventArgs e) { uploads.Cancel(); server?.Dispose(); DiagnosticLog.Close(); base.OnExit(e); }
 }

@@ -28,7 +28,7 @@ MODULES = set("host studio projects processes photos files tasks board members d
 EVENTS = set("app.start app.exit app.failure module.version environment exception process.exit document.open document.save document.import document.export cloud.call page.select item.select editor.command worker.run project.file.export project.file.import project.window project.list project.create project.selected login.window login.submit login.success modules.loaded module.load module.open drive.connect drive.list drive.download board.connect board.list board.comments cloud.disconnect studio.open update.check update.download update.apply update.verify update.rollback upload recovery".split())
 PHASES = {"start", "success", "failure", "cancelled", "info", "other"}
 VERSION = re.compile(r"\d+(?:\.\d+){1,3}")
-CODE = re.compile(r"[A-Z][A-Z_0-9]{0,64}|other")
+CODES = set("IO_FAILURE INVALID_DATA ACCESS_DENIED CANCELLED EXCEPTION TIMEOUT WEBVIEW_PROCESS_EXIT EMPTY_CELL_PATH WEBVIEW_RUNTIME SVG_IMAGE_DECODE EDITOR_RENDER EDITOR_OPEN EDITOR_COMMAND ENGINE_ERROR WORKER_CRASH INVALID_PROTOCOL INVALID_RESULT_FILE BINDING_MISMATCH REANALYSIS_REQUIRED OCR_FAILED OCR_UNAVAILABLE PREVIEW_LIMIT FILE_SIZE_LIMIT FILE_HASH_MISMATCH INVALID_PATH UNSUPPORTED_FORMAT ACKNOWLEDGEMENT_REQUIRED STALE_RESULT LOCAL_OPERATION_FAILED CLOUD_SIGN_IN_REQUIRED CLOUD_ACCESS_DENIED CLOUD_RETRY_LATER CLOUD_REQUEST_REJECTED CLOUD_SIZE_LIMIT CLOUD_LIST_LIMIT CLOUD_PAGE_INVALID CLOUD_REQUEST_FAILED FIREBASE_SIGN_IN_REQUIRED FIREBASE_MEMBER_DISABLED FIREBASE_PROJECT_REQUIRED FIREBASE_LOGIN_REQUIRED FIREBASE_RESPONSE_INVALID BOARD_MENU_INVALID BOARD_SCHEMA_INVALID BOARD_SELECTION_REQUIRED GOOGLE_DESKTOP_CLIENT_REQUIRED GOOGLE_AUTH_CANCELLED GOOGLE_SIGN_IN_REQUIRED CLOUD_TOKEN_INVALID DRIVE_ROOT_INVALID DRIVE_FOLDER_SCOPE DRIVE_INCOMPLETE_SEARCH DRIVE_SELECTION_REQUIRED DRIVE_EXPORT_NOT_SUPPORTED DRIVE_DOWNLOAD_DENIED DOCUMENT_VERSION_MISMATCH other".split())
 SYMBOL = re.compile(r"[\w.+<>|`-]{1,256}")
 NUMBERS = set("page pages items bytes zoom processExitCode memoryBytes availableBytes totalMemoryBytes dpi revision httpStatus".split())
 LABELS = set("BrowserProcessExited RenderProcessExited RenderProcessUnresponsive FrameRenderProcessExited UtilityProcessExited SandboxHelperProcessExited GpuProcessExited PpapiPluginProcessExited PpapiBrokerProcessExited UnknownProcessExited Unexpected Unresponsive Terminated Crashed LaunchFailed OutOfMemory ProfileDeleted Unknown Normal Worker Studio paragraph table picture Application Dispatcher AppDomain TaskScheduler installed development analyze restore recover preview specification locate inspectMaterial edit convert Editing Comparison Analysis Work Worker EditorInitialization EditorOpen EditorRender EditorCommand EditorSave applyAiDraft fillTableData replacePicture applyRoleStylePortfolio highlight focus focusPicture history replaceTextByAddress formatText table image aiDraft select report render command save verify store export activeSegment".split())
@@ -52,7 +52,7 @@ def event_fields(row):
     return {"time": datetime.fromisoformat(row["time"]).isoformat(), "seq": int(row["seq"]),
             "module": row["module"] if row["module"] in MODULES else "other",
             "event": row["event"] if row["event"] in EVENTS else "other", "phase": row["phase"] if row["phase"] in PHASES else "other",
-            "code": row.get("code") if row.get("code") is None or CODE.fullmatch(row["code"]) else "other",
+            "code": row.get("code") if row.get("code") is None or row["code"] in CODES else "other",
             "ctx": safe_context(row.get("ctx", {}))}
 
 
@@ -64,6 +64,7 @@ def read_lines(stream):
                 continue
             row = event_fields(raw)
             row.update(app=raw["app"], runId=str(UUID(raw["runId"])),
+                       appVersion=raw["appVersion"] if VERSION.fullmatch(raw["appVersion"]) else "unknown",
                        moduleVersion=raw["moduleVersion"] if VERSION.fullmatch(raw["moduleVersion"]) else "unknown")
             row["flow"] = [event_fields(item) for item in (raw.get("flow") or [])[-200:]]
             error = raw.get("error")
@@ -84,13 +85,13 @@ def analyze(events):
     failures = []
     for e in sorted(events, key=lambda r: (r["time"], r["app"], r["seq"])):
         runs[e["runId"]].append([e["seq"], e["app"], e["module"], e["event"], e["phase"]])
-        bucket = rates[(e["app"], e["module"], e["moduleVersion"])]
+        bucket = rates[(e["app"], e["appVersion"], e["module"], e["moduleVersion"])]
         bucket[e["phase"]] += 1
         if e["phase"] == "failure":
             codes[e.get("code") or "other"] += 1
             failures.append({k: e.get(k) for k in ("time", "app", "runId", "seq", "event", "code", "ctx", "error", "flow")})
     return {"runs": dict(runs), "failureCodes": dict(codes), "failures": failures,
-            "moduleRates": [{"app": k[0], "module": k[1], "version": k[2], "failed": v["failure"],
+            "moduleRates": [{"app": k[0], "appVersion": k[1], "module": k[2], "version": k[3], "failed": v["failure"],
                              "outcomes": v["success"] + v["failure"],
                              "failureRate": v["failure"] / (v["success"] + v["failure"]) if v["success"] + v["failure"] else None}
                             for k, v in sorted(rates.items())]}

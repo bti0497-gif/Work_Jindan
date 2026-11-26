@@ -1,0 +1,66 @@
+using System.IO.Compression;
+using System.Text;
+using System.Text.Json;
+using Jindan.Contracts;
+using Jindan.Infrastructure;
+internal static class DiagnosticTests
+{
+    internal static async Task RunAsync(string folder,Action<bool,string> check)
+    {
+        const string marker="SYNTHETIC_SECRET_42925";
+        var spool=Path.Combine(folder,"diag");
+        var destination=Path.Combine(folder,"fake-drive");
+        DiagnosticLog.Start(localDirectory:spool);
+        var document = Path.Combine(folder, marker + ".hwpx");
+        using (var package = ZipFile.Open(document, ZipArchiveMode.Create))
+        using (var writer = new StreamWriter(package.CreateEntry("Contents/section0.xml").Open()))
+            writer.Write("<section><p>" + marker + "</p></section>");
+        var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(document)));
+        DiagnosticLog.Write("files", "document.open", "success", ctx: new(){ ["sourceSha256"]=digest, ["body"]=marker, ["path"]=document });
+        for(int i=0;i<210;i++)DiagnosticLog.Write("files","document.open","success",ctx:new(){["items"]=i});
+        try{throw new IOException(@"F:\fixture\"+marker+".hwpx");}
+        catch(IOException ex){DiagnosticLog.Write(marker,marker,"failure",marker,ex,new(){[marker]=marker,["operation"]=marker,["sourceSha256"]=marker});}
+        var transfer=new DiagnosticTransfer(spool);
+        check(transfer.Closed().Count==0,"active segments excluded from transfer");
+        DiagnosticLog.Close();
+        var uploader=new Fake(destination);await transfer.SendClosedAsync(uploader,default);
+        check(Directory.GetFiles(spool,"*.sent").Length==0,"failed upload remains retryable");
+        await transfer.SendClosedAsync(uploader,default);await transfer.SendClosedAsync(uploader,default);
+        var remote=Directory.GetFiles(destination,"*.jsonl",SearchOption.AllDirectories).Single();
+        var text=File.ReadAllText(remote);
+        check(uploader.Attempts==2&&!text.Contains(marker),"retry produces one redacted payload, without reupload after receipt");
+        var file=Path.Combine(folder,"bundle.zip");transfer.Bundle(file,transfer.Closed());
+        using var zip=ZipFile.OpenRead(file);using var reader=new StreamReader(zip.Entries.Single().Open());
+        check(reader.ReadToEnd()==text && !zip.Entries[0].FullName.Contains(marker),"ZIP and fake upload contain only inspected safe segments");
+        var failure=text.Split('\n',StringSplitOptions.RemoveEmptyEntries).Select(l=>JsonSerializer.Deserialize<JsonElement>(l))
+            .Single(r=>r.GetProperty("phase").GetString()=="failure");
+        check(failure.GetProperty("flow").GetArrayLength()==200 && failure.GetProperty("error").GetProperty("site").GetArrayLength()>0,"200 breadcrumbs and a message-free exception site");
+        // Duplicate JSON fields must not smuggle a private value past the last-value lookup.
+        var forged = "2026-11-27_host_" + Guid.NewGuid().ToString("N") + "_" + Guid.NewGuid().ToString("N") + ".jsonl";
+        File.WriteAllText(Path.Combine(spool, forged), text.Split('\n')[0].Replace("\"event\":", "\"event\":\"" + marker + "\",\"event\":"));
+        var rejectedBundle = Path.Combine(folder, "rejected.zip");
+        try
+        {
+            transfer.Bundle(rejectedBundle, transfer.Closed());
+            throw new Exception("Forged log unexpectedly accepted");
+        }
+        catch (InvalidDataException) { check(!File.Exists(rejectedBundle), "ZIP rejects forged duplicate fields without publishing a partial bundle"); }
+        await transfer.SendClosedAsync(uploader, default);
+        check(uploader.Attempts == 2, "forged log never reaches the uploader");
+        var offlineSpool = Path.Combine(folder, "offline-spool");
+        await DiagnosticDriveUploader.RunAsync(Path.Combine(folder, "installation-without-config"), offlineSpool, default);
+        check(Guid.TryParseExact(File.ReadAllText(Path.Combine(offlineSpool, "installation-id")), "N", out _),
+            "first launch without service credentials creates an anonymous ID and remains offline");
+        DiagnosticLog.Start(localDirectory:Path.Combine(folder,"test-session"));
+    }
+    private sealed class Fake(string root):IDiagnosticUploader
+    {
+        public int Attempts{get;private set;}
+        public async Task UploadAsync(DateOnly date,string name,byte[] data,string digest,CancellationToken ct)
+        {
+            if(++Attempts==1)throw new IOException("synthetic offline");
+            var dir=Path.Combine(root,"진단앱로그",date.ToString("yyyy"),date.ToString("MM"));Directory.CreateDirectory(dir);
+            await File.WriteAllBytesAsync(Path.Combine(dir,name),data,ct);
+        }
+    }
+}

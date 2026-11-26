@@ -11,6 +11,7 @@ var passed = 0;
 void Check(bool value, string name) { if (!value) throw new Exception(name); passed++; Console.WriteLine("PASS " + name); }
 async Task Reject(Func<Task> action, string code) { try { await action(); throw new Exception("Expected rejection " + code); } catch (CloudConnectionException error) { Check(error.Message == code, code); } }
 var folder = Path.Combine(Path.GetFullPath("artifacts"), "cloud71-tests-" + Guid.NewGuid().ToString("N"));
+await DiagnosticTests.RunAsync(folder,Check);
 var handler = new Fixture(); var log = new Diagnostic71(folder);
 async Task Browser(Uri uri)
 {
