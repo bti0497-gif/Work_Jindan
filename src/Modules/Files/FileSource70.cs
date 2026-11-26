@@ -33,16 +33,25 @@ public sealed partial class FileDocument
     }
     public async Task OpenSourceAsync(string path)
     {
-        await Ready.WaitAsync(TimeSpan.FromSeconds(15));
-        var context = Context;
-        var resolved = await ResolveExistingSourceAsync(path, folderLifetime.Token);
-        var extension = Path.GetExtension(resolved.Asset.OriginalName).ToLowerInvariant();
-        if (extension is not (".dwg" or ".dxf")) throw new InvalidOperationException("직접 도면 미리보기는 등록된 DWG/DXF 자료에서 지원합니다.");
-        await NavigateFolderAsync(resolved.Record.Fields.GetValueOrDefault("folderId", ""), folderLifetime.Token);
-        if (Context != context || IsDisposed || IsDirty) throw new InvalidOperationException("자료를 여는 동안 문서 문맥이 바뀌었습니다.");
-        await SelectExistingAsync(resolved.Record.Id, resolved.Record.Revision, folderLifetime.Token);
-        var current = await ResolveExistingSourceAsync(path, folderLifetime.Token);
-        if (current.Record.Revision != resolved.Record.Revision || Context != context || IsDisposed || IsDirty) throw new InvalidOperationException("도면 자료가 변경됐습니다. 다시 선택하세요.");
-        await CadPreviewWindow.ShowAsync(Services, Context, current.Asset);
+        using var diagnostic = new global::Jindan.Contracts.DiagnosticLog.Operation("files", "document.open", System.Reflection.Assembly.GetExecutingAssembly());
+        try
+        {
+            await Ready.WaitAsync(TimeSpan.FromSeconds(15));
+            var context = Context;
+            var resolved = await ResolveExistingSourceAsync(path, folderLifetime.Token);
+            var extension = Path.GetExtension(resolved.Asset.OriginalName).ToLowerInvariant();
+            if (extension is not (".dwg" or ".dxf")) throw new InvalidOperationException("직접 도면 미리보기는 등록된 DWG/DXF 자료에서 지원합니다.");
+            await NavigateFolderAsync(resolved.Record.Fields.GetValueOrDefault("folderId", ""), folderLifetime.Token);
+            if (Context != context || IsDisposed || IsDirty) throw new InvalidOperationException("자료를 여는 동안 문서 문맥이 바뀌었습니다.");
+            await SelectExistingAsync(resolved.Record.Id, resolved.Record.Revision, folderLifetime.Token);
+            var current = await ResolveExistingSourceAsync(path, folderLifetime.Token);
+            if (current.Record.Revision != resolved.Record.Revision || Context != context || IsDisposed || IsDirty) throw new InvalidOperationException("도면 자료가 변경됐습니다. 다시 선택하세요.");
+            await CadPreviewWindow.ShowAsync(Services, Context, current.Asset);
+        }
+        catch (Exception operationError)
+        {
+            diagnostic.Failed(operationError);
+            throw;
+        }
     }
 }

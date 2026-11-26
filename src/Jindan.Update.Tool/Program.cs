@@ -1,4 +1,5 @@
-﻿using System.Diagnostics;
+﻿using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
+using System.Diagnostics;
 using System.Text.Json;
 using Jindan.ModuleHost;
 using Jindan.Update;
@@ -36,7 +37,7 @@ public static class Program
         ModuleCatalog.RejectReparse(path);
         if (new FileInfo(path).Length > 1024 * 1024) throw new PackageException("TRUST_INVALID", "Local trust file exceeds its limit.");
         string[] hashes;
-        try { hashes = JsonSerializer.Deserialize<string[]>(File.ReadAllBytes(path)) ?? throw new JsonException(); } catch (JsonException) { throw new PackageException("TRUST_INVALID", "Local trust file is invalid."); }
+        try { hashes = JsonSerializer.Deserialize<string[]>(File.ReadAllBytes(path)) ?? throw new JsonException(); } catch (JsonException caughtFailure) { DiagnosticLog.Caught("updater", caughtFailure); throw new PackageException("TRUST_INVALID", "Local trust file is invalid."); }
         if (hashes.Length > 10000 || hashes.Any(x => x is null || x.Length != 64 || x.Any(c => !char.IsAsciiHexDigit(c)))) throw new PackageException("TRUST_INVALID", "Local trust file contains an invalid manifest hash.");
         return hashes.Distinct(StringComparer.OrdinalIgnoreCase).Select(x => x.ToLowerInvariant()).ToArray();
     }
@@ -87,11 +88,13 @@ public static class Program
         using var process = Process.Start(info) ?? throw new PackageException("HEALTH_START_FAILED", "Owned health process could not start.");
         var stdout = DrainAsync(process.StandardOutput); var stderr = DrainAsync(process.StandardError);
         try { await process.WaitForExitAsync(cancellationToken); await Task.WhenAll(stdout, stderr); return process.ExitCode == 0; }
-        catch { if (!process.HasExited) { process.Kill(entireProcessTree: true); await process.WaitForExitAsync(); } await Task.WhenAll(stdout, stderr); throw; }
+        catch (System.Exception caughtFailure) { DiagnosticLog.Caught("updater", caughtFailure); if (!process.HasExited) { process.Kill(entireProcessTree: true); await process.WaitForExitAsync(); } await Task.WhenAll(stdout, stderr); throw; }
     }
     private static async Task DrainAsync(StreamReader reader) { var buffer = new char[4096]; while (await reader.ReadAsync(buffer) > 0) { } }
     public static async Task<int> Main(string[] args)
     {
+        Jindan.Contracts.DiagnosticLog.Start();
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => Jindan.Contracts.DiagnosticLog.Close();
         try
         {
             var options = new Options(args); object result;
@@ -120,6 +123,7 @@ public static class Program
         }
         catch (Exception ex) when (ex is PackageException or IOException or UnauthorizedAccessException or OperationCanceledException or JsonException or System.ComponentModel.Win32Exception)
         {
+            DiagnosticLog.Caught("updater", ex);
             Console.Error.WriteLine(JsonSerializer.Serialize(new { ok = false, code = ex is PackageException package ? package.Code : ex is OperationCanceledException ? "CANCELLED_OR_TIMEOUT" : "LOCAL_OPERATION_FAILED", message = ex is PackageException ? ex.Message : "Local operation failed; inspect the owned installation without exposing document or credential content.", reportReady = false, supervisorAccepted = false }, ModuleCatalog.JsonOptions)); return 2;
         }
     }

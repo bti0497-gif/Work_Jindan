@@ -1,3 +1,4 @@
+using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
 using Jindan.Desktop.Contracts;
 namespace Jindan.Desktop;
 
@@ -14,7 +15,7 @@ public sealed class DocumentForm : Form
         if (!Document.IsDirty) { closeConfirmed = true; return true; }
         var answer = MessageBox.Show(this, "변경 내용을 저장하고 닫을까요?", "미저장 문서", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
         if (answer == DialogResult.Cancel) return false;
-        if (answer == DialogResult.Yes) { try { await Document.SaveAsync(); if (Document.IsDirty) throw new InvalidOperationException("The document still has unsaved changes."); } catch { MessageBox.Show(this, "저장하지 못했습니다. 문서를 유지합니다.", "저장 실패", MessageBoxButtons.OK, MessageBoxIcon.Error); return false; } }
+        if (answer == DialogResult.Yes) { try { await Document.SaveAsync(); if (Document.IsDirty) throw new InvalidOperationException("The document still has unsaved changes."); } catch (System.Exception caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); MessageBox.Show(this, "저장하지 못했습니다. 문서를 유지합니다.", "저장 실패", MessageBoxButtons.OK, MessageBoxIcon.Error); return false; } }
         closeConfirmed = true; return true;
     }
     protected override async void OnFormClosing(FormClosingEventArgs e)

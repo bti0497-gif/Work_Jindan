@@ -14,7 +14,7 @@ public sealed class FirebaseStartupServer(CloudReadService71 cloud, ServerSettin
     {
         Disconnect();
         try { var member = await cloud.Authenticate75Async(settings, id, password, ct); ct.ThrowIfCancellationRequested(); Member = new(member.Uid, member.Name); }
-        catch { Disconnect(); throw; }
+        catch (System.Exception caughtFailure) { DiagnosticLog.Caught("cloud", caughtFailure); Disconnect(); throw; }
     }
     static ProjectChoice Choice(WorkRecord record) => new(record.Id, record.Fields.GetValueOrDefault("title", ""), record.Fields.GetValueOrDefault("startDate", ""), record.Fields.GetValueOrDefault("endDate", ""), record.Fields.GetValueOrDefault("content", ""));
     public async Task<IReadOnlyList<ProjectChoice>> ListProjectsAsync(CancellationToken ct) => (await cloud.ListProjects75Async(ct)).Select(Choice).ToArray();
@@ -34,6 +34,7 @@ public sealed class FirebaseStartupServer(CloudReadService71 cloud, ServerSettin
         }
         catch (CloudConnectionException error) when (error.Message == "CLOUD_REQUEST_REJECTED")
         {
+            DiagnosticLog.Caught("cloud", error);
             var committed = (await ListProjectsAsync(ct)).FirstOrDefault(p => p.Id == requestId);
             if (committed is null) throw;
             return Match(committed, input);

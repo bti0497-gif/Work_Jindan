@@ -1,4 +1,5 @@
-﻿namespace Jindan.Core.Sync;
+﻿using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
+namespace Jindan.Core.Sync;
 
 /// <summary>Push-first merge semantics. No live adapter is constructed automatically and no production authorization is inferred.</summary>
 public sealed class SyncCoordinator(SyncStore store, ISyncRemoteAdapter remote)
@@ -28,7 +29,7 @@ public sealed class SyncCoordinator(SyncStore store, ISyncRemoteAdapter remote)
             var envelope = new SyncEnvelope(snapshot.Scope, pending, row is null ? null : SyncValidation.Clone(row));
             try { attempted++; var ack = await remote.PushAsync(envelope, cancellationToken); cancellationToken.ThrowIfCancellationRequested(); if (await store.AcknowledgeAsync(envelope, ack, cancellationToken)) acknowledged++; }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-            catch (Exception exception) { issues.Add(new(pending.Table, pending.Id, ErrorCode(exception))); }
+            catch (Exception exception) { DiagnosticLog.Caught("host", exception); issues.Add(new(pending.Table, pending.Id, ErrorCode(exception))); }
         }
         return new(attempted, acknowledged, missing, issues, remote.IsSynthetic);
     }
@@ -41,7 +42,7 @@ public sealed class SyncCoordinator(SyncStore store, ISyncRemoteAdapter remote)
             cancellationToken.ThrowIfCancellationRequested();
             try { var response = await remote.FetchAsync(store.Scope, table, cancellationToken); await store.MergePullAsync(response, cancellationToken); pulled++; }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-            catch (Exception exception) { issues.Add(new(table, "", ErrorCode(exception))); }
+            catch (Exception exception) { DiagnosticLog.Caught("host", exception); issues.Add(new(table, "", ErrorCode(exception))); }
         }
         var advanced = issues.Count == 0 && await store.MarkSuccessfulAsync(cancellationToken);
         return new(push, pulled, issues, advanced, remote.IsSynthetic, ProductionVerified: false);

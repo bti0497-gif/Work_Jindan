@@ -1,3 +1,4 @@
+using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
 using System.IO;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
@@ -20,8 +21,8 @@ internal static class ReportAiBridge
     private static async Task WatchCallerAsync(NamedPipeServerStream pipe, CancellationTokenSource turn, CancellationToken ct)
     {
         try { await pipe.ReadExactlyAsync(new byte[1], ct); }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
-        catch (IOException) { }
+        catch (OperationCanceledException caughtFailure) when (ct.IsCancellationRequested) { DiagnosticLog.Caught("host", caughtFailure); return; }
+        catch (IOException caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); }
         await turn.CancelAsync();
     }
 
@@ -62,8 +63,9 @@ internal static class ReportAiBridge
                             var result = await agent.ProposeAsync(request.Text, request.Instruction, request.Previous, turn.Token);
                             reply = new(true, result.Message, result.Replacement);
                         }
-                        catch (Exception) when (!turn.IsCancellationRequested)
+                        catch (Exception caughtFailure) when (!turn.IsCancellationRequested)
                         {
+                            DiagnosticLog.Caught("host", caughtFailure);
                             reply = new(false, "메인폼에서 AI 응답을 받지 못했습니다. 계정 상태를 확인하세요.");
                         }
                         finally { await watch.CancelAsync(); await caller; }
@@ -71,10 +73,10 @@ internal static class ReportAiBridge
                     if (!authorized()) continue;
                     await SendAsync(pipe, reply, turn.Token);
                 }
-                catch (Exception ex) when (ex is IOException or JsonException or OperationCanceledException or InvalidDataException) { }
+                catch (Exception ex) when (ex is IOException or JsonException or OperationCanceledException or InvalidDataException) { DiagnosticLog.Caught("host", ex); }
             }
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (OperationCanceledException caughtFailure) when (ct.IsCancellationRequested) { DiagnosticLog.Caught("host", caughtFailure); }
     }
 
     private static async Task SendAsync(NamedPipeServerStream pipe, Reply reply, CancellationToken ct)

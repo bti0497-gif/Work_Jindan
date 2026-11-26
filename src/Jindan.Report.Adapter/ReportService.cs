@@ -146,9 +146,9 @@ public sealed class ReportService : IReportService, IDisposable
             }
             return reply;
         }
-        catch (BoundaryException error) { return Failure(requestId, error.Code); }
-        catch (OperationCanceledException) { return Failure(requestId, "CANCELLED"); }
-        catch (Exception) { return Failure(requestId, "LOCAL_OPERATION_FAILED"); }
+        catch (BoundaryException error) { DiagnosticLog.Caught("worker", error); return Failure(requestId, error.Code); }
+        catch (OperationCanceledException caughtFailure) { DiagnosticLog.Caught("worker", caughtFailure); return Failure(requestId, "CANCELLED"); }
+        catch (Exception caughtFailure) { DiagnosticLog.Caught("worker", caughtFailure); return Failure(requestId, "LOCAL_OPERATION_FAILED"); }
         finally { if (state != null) lock (state) { if (ReferenceEquals(state.Running, owned)) state.Running = null; } owned?.Dispose(); }
     }
     private static ReportReply Failure(string id, string code) => new(false, id, null, [], code, false);
@@ -189,7 +189,7 @@ public sealed class ReportService : IReportService, IDisposable
             Require(document.RootElement.GetProperty("ok").GetBoolean() && document.RootElement.GetProperty("reportReady").GetBoolean() == false, "INVALID_RESULT_FILE");
             var artifacts = new List<ReportArtifact> { artifact }; await WalkArtifacts(document.RootElement, session, artifacts, ct); return new ReportReply(true, requestId, artifact.Path, artifacts, null, false);
         }
-        catch (OperationCanceledException) { return Failure(requestId, ct.IsCancellationRequested ? "CANCELLED" : "TIMEOUT"); }
+        catch (OperationCanceledException caughtFailure) { DiagnosticLog.Caught("worker", caughtFailure); return Failure(requestId, ct.IsCancellationRequested ? "CANCELLED" : "TIMEOUT"); }
         finally
         {
             if (pid != null) StopOwnedProcess(pid.Value, process, release: true);
@@ -206,7 +206,7 @@ public sealed class ReportService : IReportService, IDisposable
         {
             if (_ownedProcesses.TryGetValue(id, out var current) && ReferenceEquals(current, process))
             {
-                try { if (!process.HasExited) process.Kill(false); } catch (InvalidOperationException) { }
+                try { if (!process.HasExited) process.Kill(false); } catch (InvalidOperationException caughtFailure) { DiagnosticLog.Caught("worker", caughtFailure); }
                 process.WaitForExit();
                 LastCompletedWorkerPid = id;
                 _ownedProcesses.TryRemove(id, out _);

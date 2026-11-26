@@ -1,3 +1,4 @@
+using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -56,7 +57,7 @@ public static class RememberedId
     public static string Read(string path)
     {
         try { if (!File.Exists(path) || new FileInfo(path).Length > 4096) return ""; return JsonSerializer.Deserialize<string>(File.ReadAllText(path)) is { Length: <= 128 } id ? id : ""; }
-        catch { return ""; }
+        catch (System.Exception caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); return ""; }
     }
     public static void Save(string path, string id)
     {
@@ -67,7 +68,7 @@ public static class RememberedId
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
             File.WriteAllText(temporary, JsonSerializer.Serialize(id)); File.Move(temporary, path, true);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        finally { try { if (File.Exists(temporary)) File.Delete(temporary); } catch (IOException) { } }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { DiagnosticLog.Caught("host", e); }
+        finally { try { if (File.Exists(temporary)) File.Delete(temporary); } catch (IOException caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); } }
     }
 }

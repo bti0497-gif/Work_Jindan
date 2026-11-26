@@ -1,3 +1,4 @@
+using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
 using Jindan.ModuleHost;
 
 namespace Jindan.Update;
@@ -121,15 +122,16 @@ public sealed partial class UpdateCoordinator
             record(prefix + "-promote-intent"); Directory.Move(staged, current); verifyDesired(current);
             record(prefix + "-promoted");
         }
-        catch
+        catch (System.Exception caughtFailure)
         {
+            DiagnosticLog.Caught("updater", caughtFailure);
             // A failed second rename must not strand or delete the old live tree.
             // If another entry blocks compensation, preserve displaced and leave the
             // nonterminal journal so startup/recovery cannot claim success.
             if (movedOriginal && !Exists(current))
             {
                 try { Directory.Move(displaced, current); }
-                catch { throw new PackageException("RESTORE_CLEANUP_PENDING", "Preserved live data requires recovery; no tree was deleted."); }
+                catch (System.Exception cleanupFailure) { DiagnosticLog.Caught("updater", cleanupFailure); throw new PackageException("RESTORE_CLEANUP_PENDING", "Preserved live data requires recovery; no tree was deleted."); }
             }
             throw;
         }

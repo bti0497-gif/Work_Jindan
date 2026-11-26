@@ -53,12 +53,12 @@ public sealed class WorkspaceSyncScheduler70(IWorkspaceSyncService service, IWor
                     Publish(g, projectId, true, result.Issues.Count == 0 ? "ACKNOWLEDGED" : "RETRY_PENDING", failures);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-                catch (WorkspaceException error) when (error.Code is "UNAUTHENTICATED" or "FORBIDDEN" or "PRODUCTION_NOT_CONFIGURED") { Publish(g, projectId, false, error.Code, failures); return; }
-                catch { failures = Math.Min(failures + 1, 16); Publish(g, projectId, true, "RETRY_PENDING", failures); }
+                catch (WorkspaceException error) when (error.Code is "UNAUTHENTICATED" or "FORBIDDEN" or "PRODUCTION_NOT_CONFIGURED") { DiagnosticLog.Caught("host", error); Publish(g, projectId, false, error.Code, failures); return; }
+                catch (System.Exception caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); failures = Math.Min(failures + 1, 16); Publish(g, projectId, true, "RETRY_PENDING", failures); }
             }
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
-        catch { Publish(g, projectId, false, "SCHEDULER_STOPPED", failures); }
+        catch (OperationCanceledException caughtFailure) when (ct.IsCancellationRequested) { DiagnosticLog.Caught("host", caughtFailure); }
+        catch (System.Exception caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); Publish(g, projectId, false, "SCHEDULER_STOPPED", failures); }
     }
     void Publish(long g, string? projectId, bool running, string code, int failures) { if (g == generation && !disposed) Volatile.Write(ref state, new(g, projectId, running, code, failures)); }
     async Task StopCoreAsync()

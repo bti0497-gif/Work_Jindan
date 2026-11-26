@@ -35,8 +35,8 @@ public sealed partial class ReportDocument
         for (string? current = Path.GetFullPath(path); current != null; current = Path.GetDirectoryName(current))
         {
             try { RequireLocal(!File.GetAttributes(current).HasFlag(FileAttributes.ReparsePoint), "REPARSE_PATH"); }
-            catch (FileNotFoundException) { }
-            catch (DirectoryNotFoundException) { }
+            catch (FileNotFoundException caughtFailure) { DiagnosticLog.Caught("report-studio", caughtFailure); }
+            catch (DirectoryNotFoundException caughtFailure) { DiagnosticLog.Caught("report-studio", caughtFailure); }
         }
     }
     private Task AuthorizeProfile(bool write, CancellationToken ct) => _services is IReportWorkspaceAccess access ? access.AuthorizeReportWorkspaceAsync(Context, write, ct) : Task.FromException(new ReportWorkspaceException("REPORT_AUTHORIZATION_UNAVAILABLE"));

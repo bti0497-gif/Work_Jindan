@@ -58,7 +58,18 @@ public sealed partial class ReportDocument
     private async Task AddSelectedDisciplineTableAsync() { var row = SelectedReportRow(); await AddDisciplineTableFieldsAsync(row["target"]!["tableId"]!.GetValue<string>()); }
     public Task<JsonNode> AddDisciplineTableFieldsAsync(string tableId) => DisciplineAction("addTableFields", new JsonObject { ["tableId"] = tableId, ["headerRows"] = 1, ["labelColumns"] = 1 });
     private async Task RestoreDisciplineAsync() { if (_current == null || !_disciplineSnapshots.TryGetValue(DisciplineKey, out var saved)) throw new InvalidOperationException(); _disciplineWorkspace = saved.DeepClone(); _disciplineWorkspace["confirmedRevision"] = null; await DisciplineAction("inspect"); Status("같은 원본·분야의 저장 입력을 검토용으로 불러왔습니다. 새 회차는 값을 비우고 현재 자료로 재확인하세요."); }
-    public async Task SaveDisciplineEditorAsync() { await UpdateDisciplineEditorAsync(); await SaveAsync(Token); }
+    public async Task SaveDisciplineEditorAsync() {
+        using var diagnostic = new global::Jindan.Contracts.DiagnosticLog.Operation("report-studio", "document.save", System.Reflection.Assembly.GetExecutingAssembly());
+        try
+        {
+            await UpdateDisciplineEditorAsync(); await SaveAsync(Token);
+        }
+        catch (Exception operationError)
+        {
+            diagnostic.Failed(operationError);
+            throw;
+        }
+    }
     private async Task UpdateDisciplineEditorAsync()
     {
         _fieldsGrid.EndEdit(); _rulesGrid.EndEdit(); var fields = new JsonArray(); var values = new JsonObject(); foreach (DataGridViewRow row in _fieldsGrid.Rows) { var field = (JsonObject)((JsonNode)row.Tag!).DeepClone(); var id = field["id"]!.GetValue<string>(); field["label"] = Convert.ToString(row.Cells["label"].Value) ?? ""; field["type"] = Convert.ToString(row.Cells["type"].Value) ?? "text"; field["unit"] = Convert.ToString(row.Cells["unit"].Value) ?? ""; field["required"] = row.Cells["required"].Value is true; field["valueSource"] = Convert.ToString(row.Cells["valueSource"].Value) ?? "input"; field["outputPattern"] = Convert.ToString(row.Cells["outputPattern"].Value) ?? "{value}"; fields.Add(field); values[id] = Convert.ToString(row.Cells["value"].Value) ?? ""; }

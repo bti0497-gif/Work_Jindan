@@ -32,53 +32,93 @@ public sealed partial class PhotoDocument : RecordDocument
     private void ResizePreview() { if (preview.Image is null) return; if (fit) zoom = Math.Min(Math.Max(1, viewport.ClientSize.Width - 20) / (double)preview.Image.Width, Math.Max(1, viewport.ClientSize.Height - 20) / (double)preview.Image.Height); zoom = Math.Clamp(zoom, .05, 8); preview.Size = new(Math.Max(1, (int)(preview.Image.Width * zoom)), Math.Max(1, (int)(preview.Image.Height * zoom))); viewport.AutoScrollMinSize = preview.Size; }
     public async Task<WorkRecord?> ImportPathAsync(string sourcePath, string album = "", CancellationToken ct = default)
     {
-        if (Context.ProjectId is null) throw new InvalidOperationException("프로젝트를 선택하세요.");
-        if (IsDirty) throw new InvalidOperationException("변경 내용을 먼저 저장하세요.");
-        if (importing) throw new InvalidOperationException("사진 가져오기가 진행 중입니다.");
-        importing = true;
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, photoOperations.Token);
-        var token = linked.Token; var context = Context;
+        using var diagnostic = new global::Jindan.Contracts.DiagnosticLog.Operation("photos", "document.import", System.Reflection.Assembly.GetExecutingAssembly());
         try
         {
-            var meta = await Task.Run(() => ReadImageInfo(sourcePath), token); token.ThrowIfCancellationRequested();
-            var asset = await Services.Assets.ImportAsync(Services.Actor, context.ProjectId!, sourcePath, token);
-            var rows = await Services.Data.ListAsync(Services.Actor, new("photos", context.ProjectId), token);
-            var existing = rows.FirstOrDefault(r => r.Fields.GetValueOrDefault("assetId") == asset.Id);
-            var saved = existing ?? await Services.Data.SaveAsync(Services.Actor, new(null, "photos", context.ProjectId, 0, new() { { "title", asset.OriginalName }, { "album", album }, { "assetId", asset.Id }, { "sha256", asset.Sha256 }, { "capturedAt", meta.Date }, { "camera", meta.Camera }, { "category", "현장" } }), token);
-            if (!IsDisposed && Context == context && !IsDirty) { await RefreshAsync(); SelectVisibleRecord(saved.Id); }
-            if (existing is not null) { Notice.Text = "이미 등록된 원본 사진입니다."; return null; }
-            return saved;
+            if (Context.ProjectId is null) throw new InvalidOperationException("프로젝트를 선택하세요.");
+            if (IsDirty) throw new InvalidOperationException("변경 내용을 먼저 저장하세요.");
+            if (importing) throw new InvalidOperationException("사진 가져오기가 진행 중입니다.");
+            importing = true;
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, photoOperations.Token);
+            var token = linked.Token; var context = Context;
+            try
+            {
+                var meta = await Task.Run(() => ReadImageInfo(sourcePath), token); token.ThrowIfCancellationRequested();
+                var asset = await Services.Assets.ImportAsync(Services.Actor, context.ProjectId!, sourcePath, token);
+                var rows = await Services.Data.ListAsync(Services.Actor, new("photos", context.ProjectId), token);
+                var existing = rows.FirstOrDefault(r => r.Fields.GetValueOrDefault("assetId") == asset.Id);
+                var saved = existing ?? await Services.Data.SaveAsync(Services.Actor, new(null, "photos", context.ProjectId, 0, new() { { "title", asset.OriginalName }, { "album", album }, { "assetId", asset.Id }, { "sha256", asset.Sha256 }, { "capturedAt", meta.Date }, { "camera", meta.Camera }, { "category", "현장" } }), token);
+                if (!IsDisposed && Context == context && !IsDirty) { await RefreshAsync(); SelectVisibleRecord(saved.Id); }
+                if (existing is not null) { Notice.Text = "이미 등록된 원본 사진입니다."; return null; }
+                return saved;
+            }
+            finally { importing = false; }
         }
-        finally { importing = false; }
+        catch (Exception operationError)
+        {
+            diagnostic.Failed(operationError);
+            throw;
+        }
     }
 
     private static (string Date, string Camera) ReadImageInfo(string source)
     {
         using var stream = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read); using var image = Image.FromStream(stream, true, true);
         if ((long)image.Width * image.Height > 20_000_000) throw new InvalidOperationException("사진은 2천만 화소 이하의 사본으로 가져오세요. 원본은 변경되지 않습니다.");
-        string Read(int id) { try { return image.PropertyIdList.Contains(id) ? System.Text.Encoding.ASCII.GetString(image.GetPropertyItem(id)!.Value ?? []).TrimEnd('\0') : ""; } catch { return ""; } }
+        string Read(int id) { try { return image.PropertyIdList.Contains(id) ? System.Text.Encoding.ASCII.GetString(image.GetPropertyItem(id)!.Value ?? []).TrimEnd('\0') : ""; } catch (System.Exception caughtFailure) { DiagnosticLog.Caught("photos", caughtFailure); return ""; } }
         return (Read(0x9003), Read(0x0110));
     }
     private async Task ImportDialogAsync() { if (IsDirty) throw new InvalidOperationException("변경 내용을 먼저 저장하세요."); using var dialog = new OpenFileDialog() { Multiselect = true, Filter = "사진|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff", Title = "원본 보존 · 로컬 사진 가져오기" }; if (dialog.ShowDialog(this) != DialogResult.OK) return; foreach (var file in dialog.FileNames) await ImportPathAsync(file); await RefreshAsync(); }
-    private async void SelectionUpdated(object? sender, EventArgs e) { await RunAsync(async () => { try { await ShowSelectedAsync(); } catch (OperationCanceledException) { /* A newer selection owns the preview and notice. */ } }); }
+    private async void SelectionUpdated(object? sender, EventArgs e) { await RunAsync(async () => { try { await ShowSelectedAsync(); } catch (OperationCanceledException caughtFailure) { DiagnosticLog.Caught("photos", caughtFailure); /* A newer selection owns the preview and notice. */ } }); }
     private async Task ShowSelectedAsync()
     {
-        if (photoDisposed || IsDisposed) return;
-        previewCancellation.Cancel(); previewCancellation.Dispose(); previewCancellation = new(); var ct = previewCancellation.Token; var generation = ++previewGeneration;
-        var oldPreview = preview.Image; preview.Image = null; oldPreview?.Dispose(); var id = Values.GetValueOrDefault("assetId"); if (string.IsNullOrWhiteSpace(id)) return; var asset = await Services.Assets.GetAsync(Services.Actor, id, ct);
-        Bitmap thumbnail;
-        if (cache.TryGetValue(asset.Sha256, out var cached)) thumbnail = new(cached);
-        else
+        using var diagnostic = new global::Jindan.Contracts.DiagnosticLog.Operation("photos", "document.open", System.Reflection.Assembly.GetExecutingAssembly());
+        try
         {
-            thumbnail = await Task.Run(() => { using var stream = File.OpenRead(asset.StoredPath); using var image = Image.FromStream(stream, true, true); var scale = Math.Min(1, 1200.0 / Math.Max(image.Width, image.Height)); return new Bitmap(image, new Size(Math.Max(1, (int)(image.Width * scale)), Math.Max(1, (int)(image.Height * scale)))); }, ct);
+            if (photoDisposed || IsDisposed) return;
+            previewCancellation.Cancel(); previewCancellation.Dispose(); previewCancellation = new(); var ct = previewCancellation.Token; var generation = ++previewGeneration;
+            var oldPreview = preview.Image; preview.Image = null; oldPreview?.Dispose(); var id = Values.GetValueOrDefault("assetId"); if (string.IsNullOrWhiteSpace(id)) return; var asset = await Services.Assets.GetAsync(Services.Actor, id, ct);
+            Bitmap thumbnail;
+            if (cache.TryGetValue(asset.Sha256, out var cached)) thumbnail = new(cached);
+            else
+            {
+                thumbnail = await Task.Run(() => { using var stream = File.OpenRead(asset.StoredPath); using var image = Image.FromStream(stream, true, true); var scale = Math.Min(1, 1200.0 / Math.Max(image.Width, image.Height)); return new Bitmap(image, new Size(Math.Max(1, (int)(image.Width * scale)), Math.Max(1, (int)(image.Height * scale)))); }, ct);
+                if (generation != previewGeneration || ct.IsCancellationRequested || IsDisposed) { thumbnail.Dispose(); return; }
+                if (cache.Count >= 24) { var first = cache.Keys.First(); cache[first].Dispose(); cache.Remove(first); }
+                cache[asset.Sha256] = new(thumbnail);
+            }
             if (generation != previewGeneration || ct.IsCancellationRequested || IsDisposed) { thumbnail.Dispose(); return; }
-            if (cache.Count >= 24) { var first = cache.Keys.First(); cache[first].Dispose(); cache.Remove(first); }
-            cache[asset.Sha256] = new(thumbnail);
+            var old = preview.Image; preview.Image = thumbnail; old?.Dispose(); fit = true; ResizePreview();
         }
-        if (generation != previewGeneration || ct.IsCancellationRequested || IsDisposed) { thumbnail.Dispose(); return; }
-        var old = preview.Image; preview.Image = thumbnail; old?.Dispose(); fit = true; ResizePreview();
+        catch (Exception operationError)
+        {
+            diagnostic.Failed(operationError);
+            throw;
+        }
     }
-    private async Task ExportOriginalAsync() { var id = Values.GetValueOrDefault("assetId"); if (id is null) return; var asset = await Services.Assets.GetAsync(Services.Actor, id); using var dialog = new SaveFileDialog() { FileName = asset.OriginalName, OverwritePrompt = true, InitialDirectory = Path.Combine(Services.DataRoot, "exports") }; if (dialog.ShowDialog(this) == DialogResult.OK) await Services.Assets.ExportAsync(Services.Actor, id, dialog.FileName); }
-    private Task ExportEditedAsync() { if (preview.Image is null) return Task.CompletedTask; var dir = Path.Combine(Services.DataRoot, "exports"); Directory.CreateDirectory(dir); var path = Path.Combine(dir, "edited-" + Guid.NewGuid().ToString("N") + ".png"); using var copy = new Bitmap(preview.Image); copy.Save(path, ImageFormat.Png); Notice.Text = "별도 편집본 저장: " + path; return Task.CompletedTask; }
+    private async Task ExportOriginalAsync() {
+        using var diagnostic = new global::Jindan.Contracts.DiagnosticLog.Operation("photos", "document.export", System.Reflection.Assembly.GetExecutingAssembly());
+        try
+        {
+            var id = Values.GetValueOrDefault("assetId"); if (id is null) return; var asset = await Services.Assets.GetAsync(Services.Actor, id); using var dialog = new SaveFileDialog() { FileName = asset.OriginalName, OverwritePrompt = true, InitialDirectory = Path.Combine(Services.DataRoot, "exports") }; if (dialog.ShowDialog(this) == DialogResult.OK) await Services.Assets.ExportAsync(Services.Actor, id, dialog.FileName);
+        }
+        catch (Exception operationError)
+        {
+            diagnostic.Failed(operationError);
+            throw;
+        }
+    }
+    private Task ExportEditedAsync() {
+        using var diagnostic = new global::Jindan.Contracts.DiagnosticLog.Operation("photos", "document.export", System.Reflection.Assembly.GetExecutingAssembly());
+        try
+        {
+            if (preview.Image is null) return Task.CompletedTask; var dir = Path.Combine(Services.DataRoot, "exports"); Directory.CreateDirectory(dir); var path = Path.Combine(dir, "edited-" + Guid.NewGuid().ToString("N") + ".png"); using var copy = new Bitmap(preview.Image); copy.Save(path, ImageFormat.Png); Notice.Text = "별도 편집본 저장: " + path; return Task.CompletedTask;
+        }
+        catch (Exception operationError)
+        {
+            diagnostic.Failed(operationError);
+            throw;
+        }
+    }
     protected override void Dispose(bool disposing) { if (disposing && !photoDisposed) { DisposeThumbnails(); photoDisposed = true; photoOperations.Cancel(); photoOperations.Dispose(); SelectionChanged -= SelectionUpdated; previewGeneration++; previewCancellation.Cancel(); previewCancellation.Dispose(); preview.Image?.Dispose(); preview.Image = null; foreach (var image in cache.Values) image.Dispose(); cache.Clear(); } base.Dispose(disposing); }
 }

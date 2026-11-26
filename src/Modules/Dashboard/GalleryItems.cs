@@ -59,6 +59,6 @@ public static class GalleryItems
             ct.ThrowIfCancellationRequested();
             return bitmap;
         }
-        catch { bitmap.Dispose(); throw; }
+        catch (System.Exception caughtFailure) { DiagnosticLog.Caught("dashboard", caughtFailure); bitmap.Dispose(); throw; }
     }
 }

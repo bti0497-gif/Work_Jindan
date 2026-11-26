@@ -1,3 +1,4 @@
+using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
 using Jindan.Core;
 
 namespace Jindan.Desktop.Contracts;
@@ -41,7 +42,7 @@ public sealed class RichTextEditor70 : UserControl
             if (rtf.Length > 0)
             {
                 try { RichTextRules70.Validate(rtf, text); Editor.Rtf = rtf; if (RichTextRules70.Normalize(Editor.Text) == RichTextRules70.Normalize(text)) return; }
-                catch (Exception ex) when (ex is WorkspaceException or ArgumentException) { }
+                catch (Exception ex) when (ex is WorkspaceException or ArgumentException) { DiagnosticLog.Caught("host", ex); }
             }
             Editor.Clear(); Editor.SelectionFont = Editor.Font; Editor.SelectionColor = Editor.ForeColor; Editor.SelectionBackColor = Editor.BackColor; Editor.Text = text;
         }
@@ -62,7 +63,7 @@ public sealed class RichTextEditor70 : UserControl
             target.SelectionStart = target.TextLength; target.SelectionLength = 0;
             target.SelectedRtf = rtf;
         }
-        catch (Exception ex) when (ex is WorkspaceException or ArgumentException) { target.AppendText(text); }
+        catch (Exception ex) when (ex is WorkspaceException or ArgumentException) { DiagnosticLog.Caught("host", ex); target.AppendText(text); }
     }
 }
 
@@ -89,6 +90,6 @@ sealed class PlainPasteRichTextBox70 : RichTextBox
             var remaining = Math.Max(0, MaxLength - (TextLength - SelectionLength));
             SelectedText = text.Length <= remaining ? text : text[..remaining];
         }
-        catch (System.Runtime.InteropServices.ExternalException) { /* Busy clipboard leaves the current document unchanged. */ }
+        catch (System.Runtime.InteropServices.ExternalException caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); /* Busy clipboard leaves the current document unchanged. */ }
     }
 }

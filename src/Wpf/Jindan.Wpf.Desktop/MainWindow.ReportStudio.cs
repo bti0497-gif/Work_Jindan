@@ -1,3 +1,4 @@
+using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
 using System.IO;
 using System.Windows;
 using ReportStudio.Launch;
@@ -33,8 +34,8 @@ public partial class MainWindow
             if (await OfferAiLoginAsync(new CodexReportEditAgent(member.Id), operation.Token))
                 MessageBox.Show(this, "이 사용자의 ChatGPT 계정이 연결되어 있습니다.", "내 AI 구독");
         }
-        catch (OperationCanceledException) { }
-        catch (Exception) { MessageBox.Show(this, "구독 연결을 확인하지 못했습니다. " + BasicMode, "내 AI 구독"); }
+        catch (OperationCanceledException caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); }
+        catch (Exception caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); MessageBox.Show(this, "구독 연결을 확인하지 못했습니다. " + BasicMode, "내 AI 구독"); }
         finally { if (studioLaunch == operation) studioLaunch = null; }
     }
 
@@ -53,15 +54,16 @@ public partial class MainWindow
             var runtime = Path.Combine(root, ".tools", "dotnet", "dotnet.exe");
             var package = Path.Combine(AppContext.BaseDirectory, "report-studio");
             var node = Path.Combine(package, "runtime", "node.exe");
-            var data = Path.Combine(root, "artifacts", "report-studio", Guid.NewGuid().ToString("N"));
+            var data = Path.Combine(root, "artifacts", "report-studio", "run-"+Jindan.Contracts.DiagnosticLog.RunId.ToString("N"), Guid.NewGuid().ToString("N"));
             var entry = Path.Combine(package, "app", "ReportStudio.App.dll");
             bool Authorized() => !launch.IsCancellationRequested && !context.ExitRequested && server.IsAuthenticated &&
                 server.Member?.Id == member.Id && context.SelectedProject?.Id == project.Id;
             var agent = new CodexReportEditAgent(member.Id);
             bool connected;
             try { connected = await OfferAiLoginAsync(agent, launch.Token); }
-            catch (Exception) when (!launch.IsCancellationRequested)
+            catch (Exception caughtFailure) when (!launch.IsCancellationRequested)
             {
+                DiagnosticLog.Caught("host", caughtFailure);
                 connected = false;
                 MessageBox.Show(this, "AI 구독을 확인하지 못했습니다. " + BasicMode, "보고서 스튜디오");
             }
@@ -75,13 +77,16 @@ public partial class MainWindow
             var agentService = ReportAiBridge.ServeAsync(owned.ProcessId, Authorized, connected ? agent : null, aiLifetime.Token);
             try { await owned.WaitForExitAsync(); }
             finally { await aiLifetime.CancelAsync(); await agentService; }
+            Jindan.Contracts.DiagnosticLog.Write("report-studio","process.exit",owned.ExitCode==0?"info":"failure",ctx:new(){
+                ["kind"]="Studio",["processExitCode"]=owned.ExitCode,["memoryBytes"]=Environment.WorkingSet});
             if (!launch.IsCancellationRequested && owned.ExitCode != 0)
                 throw new IOException("Report Studio exited before completing the session.");
         }
-        catch (OperationCanceledException) { }
-        catch (Exception) when (launch.IsCancellationRequested) { }
-        catch
+        catch (OperationCanceledException caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); }
+        catch (Exception caughtFailure) when (launch.IsCancellationRequested) { DiagnosticLog.Caught("host", caughtFailure); }
+        catch (System.Exception caughtFailure)
         {
+            DiagnosticLog.Caught("host", caughtFailure);
             context.Trace("studio.open", "failure");
             if (!context.ExitRequested)
             {

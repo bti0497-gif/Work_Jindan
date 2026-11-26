@@ -63,7 +63,7 @@ public class RecordDocument : UserControl, IWorkspaceDocument
             if (field.Type == "richtext-data") continue;
             props.Controls.Add(new Label() { Name = "Label_" + field.Key, Text = field.Label + (field.Required ? " *" : ""), AutoSize = true, Margin = new Padding(0, 7, 0, 2) });
             Control input;
-            if (field.Type == "richtext") { var rich = new RichTextEditor70() { Name = field.Key }; rich.FormattingChanged += (_, _) => { if (refreshing) return; try { var value = rich.CaptureFormatting(); ChangeField(field.Key, value.Text); Values[field.Key + "Rtf"] = value.Rtf; } catch { Notice.Text = "지원하지 않는 서식입니다. 개체·그림·필드 없이 일반 텍스트로 붙여넣으세요."; SetDirty(true); } }; input = rich; }
+            if (field.Type == "richtext") { var rich = new RichTextEditor70() { Name = field.Key }; rich.FormattingChanged += (_, _) => { if (refreshing) return; try { var value = rich.CaptureFormatting(); ChangeField(field.Key, value.Text); Values[field.Key + "Rtf"] = value.Rtf; } catch (System.Exception caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); Notice.Text = "지원하지 않는 서식입니다. 개체·그림·필드 없이 일반 텍스트로 붙여넣으세요."; SetDirty(true); } }; input = rich; }
             else if (field.Choices is { Length: > 0 }) { var combo = new ComboBox() { Dock = DockStyle.Top, DropDownStyle = ComboBoxStyle.DropDownList, Name = field.Key }; combo.Items.AddRange(field.Choices); combo.SelectedIndexChanged += (_, _) => ChangeField(field.Key, combo.Text); input = combo; }
             else { var text = new TextBox() { Dock = DockStyle.Top, Name = field.Key, ReadOnly = field.Type == "readonly", Multiline = field.Type == "multiline", Height = field.Type == "multiline" ? 90 : 28 }; text.TextChanged += (_, _) => ChangeField(field.Key, text.Text); input = text; }
             editors[field.Key] = input; props.Controls.Add(input);
@@ -98,7 +98,7 @@ public class RecordDocument : UserControl, IWorkspaceDocument
         if (menu is null) { menu = new ToolStripDropDownButton(group); Toolbar.Items.Add(menu); }
         var command = menu.DropDownItems.Add(label, null, async (_, _) => await RunAsync(action)); command.Name = "Command_" + caption; command.Tag = caption;
     }
-    protected async Task RunAsync(Func<Task> action) { try { await action(); } catch (OperationCanceledException) { Notice.Text = "작업 취소됨"; } catch (Exception error) { Notice.Text = error.Message.Length > 240 ? "작업을 완료하지 못했습니다." : error.Message; } }
+    protected async Task RunAsync(Func<Task> action) { try { await action(); } catch (OperationCanceledException caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); Notice.Text = "작업 취소됨"; } catch (Exception error) { DiagnosticLog.Caught("host", error); Notice.Text = error.Message.Length > 240 ? "작업을 완료하지 못했습니다." : error.Message; } }
     protected void SetDirty(bool value) { dirty = value; TitleChanged?.Invoke(this, EventArgs.Empty); }
     public void SetField(string key, string value) { if (!editors.ContainsKey(key)) throw new ArgumentException("Unknown field"); if (editors[key] is RichTextEditor70 rich) { rich.Fill(value, ""); Values.Remove(key + "Rtf"); } else editors[key].Text = value; ChangeField(key, value); }
     protected void ChangeField(string key, string value) { if (refreshing) return; Values[key] = value; SetDirty(true); }

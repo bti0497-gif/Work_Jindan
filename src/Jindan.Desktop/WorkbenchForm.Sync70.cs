@@ -39,8 +39,8 @@ public sealed partial class WorkbenchForm
         {
             if (busy) return; busy = true; refresh.Enabled = push.Enabled = scheduled.Enabled = false; cancel.Enabled = true; active = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
             try { await operation(); }
-            catch (OperationCanceledException) { if (!dialog.IsDisposed) summary.Text = "취소됨 · ACK 없는 변경은 대기 목록에 보존됩니다."; }
-            catch { if (!dialog.IsDisposed) summary.Text = "동기화 차단 · 현재 계정·프로젝트 권한 또는 로컬 저장소를 확인하세요."; }
+            catch (OperationCanceledException caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); if (!dialog.IsDisposed) summary.Text = "취소됨 · ACK 없는 변경은 대기 목록에 보존됩니다."; }
+            catch (System.Exception caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); if (!dialog.IsDisposed) summary.Text = "동기화 차단 · 현재 계정·프로젝트 권한 또는 로컬 저장소를 확인하세요."; }
             finally { active?.Dispose(); active = null; busy = false; if (!dialog.IsDisposed) { refresh.Enabled = true; push.Enabled = canPush; scheduled.Enabled = canSchedule; cancel.Enabled = false; } }
         }
         refresh.Click += async (_, _) => await Run(Refresh);
@@ -53,7 +53,7 @@ public sealed partial class WorkbenchForm
         scheduled.CheckedChanged += async (_, _) =>
         {
             try { if (scheduled.Checked) { await scheduler.StartAsync(project, true, TimeSpan.FromMinutes(1), lifetime.Token); summary.Text += "\n자동 보내기 대기 중 · 이 창을 닫으면 중지됩니다."; } else await scheduler.StopAsync(); }
-            catch { if (!dialog.IsDisposed) { scheduled.Checked = false; summary.Text = "자동 보내기 차단 · 계정·프로젝트·연결 상태를 확인하세요."; } }
+            catch (System.Exception caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); if (!dialog.IsDisposed) { scheduled.Checked = false; summary.Text = "자동 보내기 차단 · 계정·프로젝트·연결 상태를 확인하세요."; } }
         };
         dialog.Shown += async (_, _) => await Run(Refresh);
         dialog.FormClosed += async (_, _) => { lifetime.Cancel(); active?.Cancel(); await scheduler.DisposeAsync(); lifetime.Dispose(); };

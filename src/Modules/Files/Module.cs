@@ -21,18 +21,27 @@ public sealed partial class FileDocument : RecordDocument, ISourceDocument
     public Task<WorkRecord> ImportPathAsync(string file, CancellationToken ct = default) => ImportPathAsync(file, LocalFileDuplicatePolicy.Reject, ct);
     public async Task<WorkRecord> ImportPathAsync(string file, LocalFileDuplicatePolicy policy, CancellationToken ct = default)
     {
-        if (IsDirty) throw new InvalidOperationException("변경 내용을 먼저 저장하세요."); if (Context.ProjectId is null) throw new InvalidOperationException("프로젝트를 선택하세요."); if (!Enum.IsDefined(policy)) throw new InvalidOperationException("중복 처리 방법을 확인하세요.");
-        var project = Context.ProjectId; var folder = currentFolder; var contextId = Context.ContextId; var title = Path.GetFileName(file); var current = await Services.Data.ListAsync(Services.Actor, new("files", project), ct); var names = current.Where(r => r.Fields.GetValueOrDefault("folderId", "") == folder).ToArray(); var duplicate = names.FirstOrDefault(r => string.Equals(r.Fields.GetValueOrDefault("title"), title, StringComparison.OrdinalIgnoreCase));
-        if (duplicate is not null && policy == LocalFileDuplicatePolicy.Skip) return duplicate;
-        var asset = await Services.Assets.ImportAsync(Services.Actor, project, file, ct);
-        if (duplicate is not null)
+        using var diagnostic = new global::Jindan.Contracts.DiagnosticLog.Operation("files", "document.import", System.Reflection.Assembly.GetExecutingAssembly());
+        try
         {
-            if (duplicate.Fields.GetValueOrDefault("assetId") == asset.Id || policy == LocalFileDuplicatePolicy.Skip) return duplicate;
-            if (policy != LocalFileDuplicatePolicy.RenameCopy) throw new InvalidOperationException("같은 이름의 다른 자료가 있습니다. 별도 이름의 사본으로 가져오세요.");
-            var stem = Path.GetFileNameWithoutExtension(title); var extension = Path.GetExtension(title); var counter = 1; do { title = stem + " (" + counter++ + ")" + extension; if (counter > 10000) throw new InvalidOperationException("중복 이름이 너무 많습니다."); } while (names.Any(r => string.Equals(r.Fields.GetValueOrDefault("title"), title, StringComparison.OrdinalIgnoreCase)));
+            if (IsDirty) throw new InvalidOperationException("변경 내용을 먼저 저장하세요."); if (Context.ProjectId is null) throw new InvalidOperationException("프로젝트를 선택하세요."); if (!Enum.IsDefined(policy)) throw new InvalidOperationException("중복 처리 방법을 확인하세요.");
+            var project = Context.ProjectId; var folder = currentFolder; var contextId = Context.ContextId; var title = Path.GetFileName(file); var current = await Services.Data.ListAsync(Services.Actor, new("files", project), ct); var names = current.Where(r => r.Fields.GetValueOrDefault("folderId", "") == folder).ToArray(); var duplicate = names.FirstOrDefault(r => string.Equals(r.Fields.GetValueOrDefault("title"), title, StringComparison.OrdinalIgnoreCase));
+            if (duplicate is not null && policy == LocalFileDuplicatePolicy.Skip) return duplicate;
+            var asset = await Services.Assets.ImportAsync(Services.Actor, project, file, ct);
+            if (duplicate is not null)
+            {
+                if (duplicate.Fields.GetValueOrDefault("assetId") == asset.Id || policy == LocalFileDuplicatePolicy.Skip) return duplicate;
+                if (policy != LocalFileDuplicatePolicy.RenameCopy) throw new InvalidOperationException("같은 이름의 다른 자료가 있습니다. 별도 이름의 사본으로 가져오세요.");
+                var stem = Path.GetFileNameWithoutExtension(title); var extension = Path.GetExtension(title); var counter = 1; do { title = stem + " (" + counter++ + ")" + extension; if (counter > 10000) throw new InvalidOperationException("중복 이름이 너무 많습니다."); } while (names.Any(r => string.Equals(r.Fields.GetValueOrDefault("title"), title, StringComparison.OrdinalIgnoreCase)));
+            }
+            if (Context.ProjectId != project || Context.ContextId != contextId || currentFolder != folder) throw new InvalidOperationException("가져오기 중 문맥이 바뀌었습니다. 다시 선택하세요.");
+            return await Services.Data.SaveAsync(Services.Actor, new(null, Schema.Kind, project, 0, new() { { "title", title }, { "assetId", asset.Id }, { "sha256", asset.Sha256 }, { "size", asset.Size.ToString() }, { "category", "일반" }, { "folderId", folder } }), ct);
         }
-        if (Context.ProjectId != project || Context.ContextId != contextId || currentFolder != folder) throw new InvalidOperationException("가져오기 중 문맥이 바뀌었습니다. 다시 선택하세요.");
-        return await Services.Data.SaveAsync(Services.Actor, new(null, Schema.Kind, project, 0, new() { { "title", title }, { "assetId", asset.Id }, { "sha256", asset.Sha256 }, { "size", asset.Size.ToString() }, { "category", "일반" }, { "folderId", folder } }), ct);
+        catch (Exception operationError)
+        {
+            diagnostic.Failed(operationError);
+            throw;
+        }
     }
     private async Task ImportAsync() { using var dialog = new OpenFileDialog() { Multiselect = true, Title = "원본은 보존하고 새 저장소로 복사" }; if (dialog.ShowDialog(this) != DialogResult.OK) return; foreach (var file in dialog.FileNames) await ImportWithDuplicateChoiceAsync(file); await RefreshAsync(); }
     public async Task ImportWithDuplicateChoiceAsync(string file)
@@ -44,7 +53,29 @@ public sealed partial class FileDocument : RecordDocument, ISourceDocument
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, FlowDirection = FlowDirection.RightToLeft }; var cancel = new Button { Name = "DuplicateCancel", Text = "중단", AutoSize = true, DialogResult = DialogResult.Cancel }; var skip = new Button { Name = "DuplicateSkip", Text = "건너뛰기", AutoSize = true, DialogResult = DialogResult.No }; var rename = new Button { Name = "DuplicateRename", Text = "이름 변경 사본", AutoSize = true, DialogResult = DialogResult.Yes }; buttons.Controls.AddRange([cancel, skip, rename]); choice.Controls.Add(message); choice.Controls.Add(buttons); choice.AcceptButton = rename; choice.CancelButton = cancel;
         var answer = choice.ShowDialog(this); if (answer == DialogResult.Cancel) throw new OperationCanceledException(); if (answer == DialogResult.No) return; await ImportPathAsync(file, LocalFileDuplicatePolicy.RenameCopy);
     }
-    private async Task ExportAsync() { var id = Values.GetValueOrDefault("assetId"); if (string.IsNullOrWhiteSpace(id)) return; var asset = await Services.Assets.GetAsync(Services.Actor, id); using var d = new SaveFileDialog() { FileName = asset.OriginalName, InitialDirectory = Path.Combine(Services.DataRoot, "exports"), OverwritePrompt = true }; if (d.ShowDialog(this) == DialogResult.OK) await Services.Assets.ExportAsync(Services.Actor, id, d.FileName); }
-    private async Task PreviewAsync() { var id = Values.GetValueOrDefault("assetId"); if (string.IsNullOrWhiteSpace(id)) return; var asset = await Services.Assets.GetAsync(Services.Actor, id); var extension = Path.GetExtension(asset.OriginalName).ToLowerInvariant(); if (extension is ".dwg" or ".dxf") { await CadPreviewWindow.ShowAsync(Services, Context, asset); return; } if (extension is ".pdf" or ".hwpx" or ".hwp") { if (!Services.TryOpenDocument("report-studio", Context.ProjectId, asset.StoredPath)) Notice.Text = "보고서 스튜디오 모듈을 확인하세요."; return; } if (asset.Size > 1024 * 1024 || extension is not (".txt" or ".csv" or ".json" or ".xml")) { Notice.Text = "본문 미리보기는 1MB 이하 텍스트·CSV·JSON·XML에서 지원합니다."; return; } var text = await File.ReadAllTextAsync(asset.StoredPath); var view = new Form() { Text = asset.OriginalName, Width = 900, Height = 700 }; view.Controls.Add(new RichTextBox() { Dock = DockStyle.Fill, ReadOnly = true, Text = text, WordWrap = false }); view.Show(this); }
+    private async Task ExportAsync() {
+        using var diagnostic = new global::Jindan.Contracts.DiagnosticLog.Operation("files", "document.export", System.Reflection.Assembly.GetExecutingAssembly());
+        try
+        {
+            var id = Values.GetValueOrDefault("assetId"); if (string.IsNullOrWhiteSpace(id)) return; var asset = await Services.Assets.GetAsync(Services.Actor, id); using var d = new SaveFileDialog() { FileName = asset.OriginalName, InitialDirectory = Path.Combine(Services.DataRoot, "exports"), OverwritePrompt = true }; if (d.ShowDialog(this) == DialogResult.OK) await Services.Assets.ExportAsync(Services.Actor, id, d.FileName);
+        }
+        catch (Exception operationError)
+        {
+            diagnostic.Failed(operationError);
+            throw;
+        }
+    }
+    private async Task PreviewAsync() {
+        using var diagnostic = new global::Jindan.Contracts.DiagnosticLog.Operation("files", "document.open", System.Reflection.Assembly.GetExecutingAssembly());
+        try
+        {
+            var id = Values.GetValueOrDefault("assetId"); if (string.IsNullOrWhiteSpace(id)) return; var asset = await Services.Assets.GetAsync(Services.Actor, id); var extension = Path.GetExtension(asset.OriginalName).ToLowerInvariant(); if (extension is ".dwg" or ".dxf") { await CadPreviewWindow.ShowAsync(Services, Context, asset); return; } if (extension is ".pdf" or ".hwpx" or ".hwp") { if (!Services.TryOpenDocument("report-studio", Context.ProjectId, asset.StoredPath)) Notice.Text = "보고서 스튜디오 모듈을 확인하세요."; return; } if (asset.Size > 1024 * 1024 || extension is not (".txt" or ".csv" or ".json" or ".xml")) { Notice.Text = "본문 미리보기는 1MB 이하 텍스트·CSV·JSON·XML에서 지원합니다."; return; } var text = await File.ReadAllTextAsync(asset.StoredPath); var view = new Form() { Text = asset.OriginalName, Width = 900, Height = 700 }; view.Controls.Add(new RichTextBox() { Dock = DockStyle.Fill, ReadOnly = true, Text = text, WordWrap = false }); view.Show(this);
+        }
+        catch (Exception operationError)
+        {
+            diagnostic.Failed(operationError);
+            throw;
+        }
+    }
 }
 public enum LocalFileDuplicatePolicy { Reject, Skip, RenameCopy }

@@ -1,3 +1,4 @@
+using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
@@ -34,7 +35,7 @@ internal sealed class CodexReportEditAgent(string memberId) : IReportSubscriptio
         {
             if (!login.HasExited)
             {
-                try { login.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                try { login.Kill(entireProcessTree: true); } catch (InvalidOperationException caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); }
                 await login.WaitForExitAsync();
             }
         }
@@ -68,12 +69,14 @@ internal sealed class CodexReportEditAgent(string memberId) : IReportSubscriptio
                 ? new(true, "ChatGPT 계정 연결됨")
                 : new(false, "현재 기술진단앱 사용자에게 연결된 ChatGPT 계정의 로그인이 필요합니다.");
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException caughtFailure) when (!ct.IsCancellationRequested)
         {
+            DiagnosticLog.Caught("host", caughtFailure);
             return new(false, "ChatGPT 계정 상태를 확인하는 데 시간이 초과되었습니다.");
         }
-        catch (System.ComponentModel.Win32Exception)
+        catch (System.ComponentModel.Win32Exception caughtFailure)
         {
+            DiagnosticLog.Caught("host", caughtFailure);
             return new(false, "설치된 Codex CLI를 실행할 수 없습니다.");
         }
     }
@@ -106,14 +109,15 @@ internal sealed class CodexReportEditAgent(string memberId) : IReportSubscriptio
             if (result.Code != 0) throw new IOException("Codex가 수정 제안을 반환하지 못했습니다. 연결 상태를 확인해 주세요.");
             return ParseReply(result.Output);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException caughtFailure) when (!ct.IsCancellationRequested)
         {
+            DiagnosticLog.Caught("host", caughtFailure);
             throw new IOException("Codex 응답 시간이 초과되었습니다.");
         }
         finally
         {
             File.Delete(schema);
-            try { folder.Delete(); } catch (IOException) { }
+            try { folder.Delete(); } catch (IOException caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); }
         }
     }
 
@@ -184,7 +188,7 @@ internal sealed class CodexReportEditAgent(string memberId) : IReportSubscriptio
         {
             if (!process.HasExited)
             {
-                try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); }
                 await process.WaitForExitAsync().ConfigureAwait(false);
             }
         }

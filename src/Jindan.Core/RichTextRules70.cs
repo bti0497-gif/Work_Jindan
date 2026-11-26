@@ -1,3 +1,4 @@
+using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
 using System.Globalization;
 using System.Text;
 
@@ -24,7 +25,7 @@ public static class RichTextRules70
         var bytes = new List<byte>();
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         void Append(char c) { if (fallback > 0) { fallback--; return; } if (!skip) output.Append(c); }
-        void Flush() { if (bytes.Count == 0) return; if (skip) { bytes.Clear(); return; } var effectivePage = fontPages.GetValueOrDefault(currentFont ?? defaultFont, codepage); string text; try { text = Encoding.GetEncoding(effectivePage, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback).GetString(bytes.ToArray()); } catch (DecoderFallbackException) { throw new WorkspaceException("RICH_TEXT_FORMAT", "Invalid encoded native text."); } catch (ArgumentException) { throw new WorkspaceException("RICH_TEXT_FORMAT", "Unsupported native text codepage."); } foreach (var c in text) Append(c); bytes.Clear(); }
+        void Flush() { if (bytes.Count == 0) return; if (skip) { bytes.Clear(); return; } var effectivePage = fontPages.GetValueOrDefault(currentFont ?? defaultFont, codepage); string text; try { text = Encoding.GetEncoding(effectivePage, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback).GetString(bytes.ToArray()); } catch (DecoderFallbackException caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); throw new WorkspaceException("RICH_TEXT_FORMAT", "Invalid encoded native text."); } catch (ArgumentException caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); throw new WorkspaceException("RICH_TEXT_FORMAT", "Unsupported native text codepage."); } foreach (var c in text) Append(c); bytes.Clear(); }
         for (int pos = 0; pos < rtf.Length;)
         {
             var c = rtf[pos++];

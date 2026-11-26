@@ -52,29 +52,47 @@ public sealed class ProjectPicker75 : Form, IProjectSelectionDialog75
     void Busy(bool value) { busy = value; create.Enabled = refresh.Enabled = exit.Enabled = !value; open.Enabled = !value && loaded && SelectedRow() is not null; }
     public async Task LoadProjectsAsync(string? selectedId = null)
     {
-        if (busy) return; Busy(true); loaded = false; notice.Text = "프로젝트 목록을 불러오는 중입니다…";
+        using var diagnostic = new global::Jindan.Contracts.DiagnosticLog.Operation("projects", "document.open", System.Reflection.Assembly.GetExecutingAssembly());
         try
         {
-            var rows = await services.Data.ListAsync(services.Actor, new("projects"), lifetime.Token); if (IsDisposed) return;
-            list.Rows.Clear(); foreach (var row in rows.OrderByDescending(r => r.Fields.GetValueOrDefault("startDate"))) { var n = list.Rows.Add(row.Fields.GetValueOrDefault("title", ""), row.Fields.GetValueOrDefault("startDate", ""), row.Fields.GetValueOrDefault("endDate", "")); list.Rows[n].Tag = row; }
-            list.ClearSelection(); list.CurrentCell = null;
-            if (selectedId is not null) foreach (DataGridViewRow row in list.Rows) if (((WorkRecord)row.Tag!).Id == selectedId) { list.CurrentCell = row.Cells[0]; row.Selected = true; }
-            loaded = true; notice.Text = rows.Count == 0 ? "프로젝트가 없습니다. 왼쪽에서 새 프로젝트를 만들어 주세요." : "오른쪽에서 프로젝트를 선택하고 ‘열기’를 눌러 주세요.";
+            if (busy) return; Busy(true); loaded = false; notice.Text = "프로젝트 목록을 불러오는 중입니다…";
+            try
+            {
+                var rows = await services.Data.ListAsync(services.Actor, new("projects"), lifetime.Token); if (IsDisposed) return;
+                list.Rows.Clear(); foreach (var row in rows.OrderByDescending(r => r.Fields.GetValueOrDefault("startDate"))) { var n = list.Rows.Add(row.Fields.GetValueOrDefault("title", ""), row.Fields.GetValueOrDefault("startDate", ""), row.Fields.GetValueOrDefault("endDate", "")); list.Rows[n].Tag = row; }
+                list.ClearSelection(); list.CurrentCell = null;
+                if (selectedId is not null) foreach (DataGridViewRow row in list.Rows) if (((WorkRecord)row.Tag!).Id == selectedId) { list.CurrentCell = row.Cells[0]; row.Selected = true; }
+                loaded = true; notice.Text = rows.Count == 0 ? "프로젝트가 없습니다. 왼쪽에서 새 프로젝트를 만들어 주세요." : "오른쪽에서 프로젝트를 선택하고 ‘열기’를 눌러 주세요.";
+            }
+            catch (OperationCanceledException caughtFailure) { DiagnosticLog.Caught("projects", caughtFailure); }
+            catch (System.Exception caughtFailure) { DiagnosticLog.Caught("projects", caughtFailure); if (!IsDisposed) notice.Text = "목록을 불러오지 못했습니다. 서버 연결을 확인하고 다시 시도해 주세요."; }
+            finally { if (!IsDisposed) Busy(false); }
         }
-        catch (OperationCanceledException) { }
-        catch { if (!IsDisposed) notice.Text = "목록을 불러오지 못했습니다. 서버 연결을 확인하고 다시 시도해 주세요."; }
-        finally { if (!IsDisposed) Busy(false); }
+        catch (Exception operationError)
+        {
+            diagnostic.Failed(operationError);
+            throw;
+        }
     }
     async Task CreateAsync()
     {
-        if (busy) return;
-        if (string.IsNullOrWhiteSpace(title.Text) || start.Value.Date > end.Value.Date) { notice.Text = "프로젝트명과 시작·종료일을 확인해 주세요."; return; }
-        Busy(true); WorkRecord? created = null;
-        try { created = await services.Data.SaveAsync(services.Actor, new(null, "projects", null, 0, new() { ["title"] = title.Text.Trim(), ["startDate"] = start.Value.ToString("yyyy-MM-dd"), ["endDate"] = end.Value.ToString("yyyy-MM-dd"), ["content"] = content.Text }), lifetime.Token); }
-        catch (OperationCanceledException) { }
-        catch { if (!IsDisposed) notice.Text = "생성 결과를 확인하지 못했습니다. 중복 생성 전에 목록을 새로고침해 주세요."; }
-        finally { if (!IsDisposed) Busy(false); }
-        if (created is not null && !IsDisposed) { title.Clear(); content.Clear(); await LoadProjectsAsync(created.Id); if (loaded) notice.Text = "프로젝트를 만들었습니다. ‘열기’를 눌러 시작하세요."; }
+        using var diagnostic = new global::Jindan.Contracts.DiagnosticLog.Operation("projects", "document.save", System.Reflection.Assembly.GetExecutingAssembly());
+        try
+        {
+            if (busy) return;
+            if (string.IsNullOrWhiteSpace(title.Text) || start.Value.Date > end.Value.Date) { notice.Text = "프로젝트명과 시작·종료일을 확인해 주세요."; return; }
+            Busy(true); WorkRecord? created = null;
+            try { created = await services.Data.SaveAsync(services.Actor, new(null, "projects", null, 0, new() { ["title"] = title.Text.Trim(), ["startDate"] = start.Value.ToString("yyyy-MM-dd"), ["endDate"] = end.Value.ToString("yyyy-MM-dd"), ["content"] = content.Text }), lifetime.Token); }
+            catch (OperationCanceledException caughtFailure) { DiagnosticLog.Caught("projects", caughtFailure); }
+            catch (System.Exception caughtFailure) { DiagnosticLog.Caught("projects", caughtFailure); if (!IsDisposed) notice.Text = "생성 결과를 확인하지 못했습니다. 중복 생성 전에 목록을 새로고침해 주세요."; }
+            finally { if (!IsDisposed) Busy(false); }
+            if (created is not null && !IsDisposed) { title.Clear(); content.Clear(); await LoadProjectsAsync(created.Id); if (loaded) notice.Text = "프로젝트를 만들었습니다. ‘열기’를 눌러 시작하세요."; }
+        }
+        catch (Exception operationError)
+        {
+            diagnostic.Failed(operationError);
+            throw;
+        }
     }
     public async Task OpenSelectedAsync()
     {
@@ -86,7 +104,7 @@ public sealed class ProjectPicker75 : Form, IProjectSelectionDialog75
             if (!rows.Any(r => r.Id == selected.Id)) { loaded = false; notice.Text = "선택한 프로젝트를 사용할 수 없습니다. 목록을 새로고침해 주세요."; return; }
             if (IsDisposed) return; SelectedProjectId = selected.Id; DialogResult = DialogResult.OK; Close();
         }
-        catch { if (!IsDisposed) notice.Text = "프로젝트를 열 수 없습니다. 서버 연결과 접근 권한을 확인해 주세요."; }
+        catch (System.Exception caughtFailure) { DiagnosticLog.Caught("projects", caughtFailure); if (!IsDisposed) notice.Text = "프로젝트를 열 수 없습니다. 서버 연결과 접근 권한을 확인해 주세요."; }
         finally { if (!IsDisposed) Busy(false); }
     }
     protected override void OnFormClosing(FormClosingEventArgs e)

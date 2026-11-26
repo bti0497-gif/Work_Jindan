@@ -1,3 +1,4 @@
+using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Jindan.Contracts.Drive;
@@ -28,7 +29,7 @@ public sealed class OfflineDriveTransport : IOfflineDriveSystemTransport
     {
         DriveBoundary.LocalPath(path); DriveBoundary.Require(File.Exists(path) && new FileInfo(path).Length <= 16 * 1024 * 1024, "DRIVE_FIXTURE_LIMIT");
         try { return JsonSerializer.Deserialize<OfflineDriveFixture>(await File.ReadAllBytesAsync(path, ct)) ?? throw new DriveBoundaryException("DRIVE_FIXTURE_INVALID"); }
-        catch (JsonException) { throw new DriveBoundaryException("DRIVE_FIXTURE_INVALID"); }
+        catch (JsonException caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); throw new DriveBoundaryException("DRIVE_FIXTURE_INVALID"); }
     }
     void Scope(DriveScope requested) => DriveBoundary.Require(scope == requested, "DRIVE_SCOPE_DENIED");
     public async Task<DriveListing> ListAsync(DriveScope requested, string folderId, CancellationToken ct)
@@ -79,8 +80,8 @@ public sealed class OfflineDriveSystem
         var folder = Ready(); DriveBoundary.Require(name == Path.GetFileName(name) && !name.Contains('\\') && !name.Contains('/'), "DRIVE_RESOURCE_NAME");
         var created = await transport.UploadAsync(scope, folder.ResourcesId, name, bytes.ToArray(), mimeType, ct); DriveBoundary.Id(created.Id);
         try { ct.ThrowIfCancellationRequested(); await commit(created, ct); return created; }
-        catch { // Compensate only the ID created by this operation; never delete an existing resource.
-            try { await transport.TrashAsync(scope, created.Id, CancellationToken.None); } catch { throw new DriveBoundaryException("DRIVE_RESOURCE_COMPENSATION_REQUIRED"); } throw;
+        catch (System.Exception caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); // Compensate only the ID created by this operation; never delete an existing resource.
+            try { await transport.TrashAsync(scope, created.Id, CancellationToken.None); } catch (System.Exception cleanupFailure) { DiagnosticLog.Caught("host", cleanupFailure); throw new DriveBoundaryException("DRIVE_RESOURCE_COMPENSATION_REQUIRED"); } throw;
         }
     }
     public async Task<DriveRetentionPlan> PreviewRetentionAsync(DateTimeOffset now, CancellationToken ct = default)

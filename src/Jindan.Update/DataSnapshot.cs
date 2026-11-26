@@ -1,3 +1,4 @@
+using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Jindan.ModuleHost;
@@ -95,7 +96,7 @@ internal static class DataSnapshot
         if (Convert.ToHexStringLower(SHA256.HashData(bytes)) != expectedHash) throw new PackageException("DATA_BACKUP_INTEGRITY", "Snapshot manifest no longer matches its journal.");
         SnapshotManifest value;
         try { using var doc = JsonDocument.Parse(bytes); UniqueProperties(doc.RootElement); value = JsonSerializer.Deserialize<SnapshotManifest>(bytes, ModuleCatalog.JsonOptions) ?? throw new JsonException(); }
-        catch (JsonException) { throw new PackageException("DATA_BACKUP_INTEGRITY", "Snapshot manifest is invalid."); }
+        catch (JsonException caughtFailure) { DiagnosticLog.Caught("updater", caughtFailure); throw new PackageException("DATA_BACKUP_INTEGRITY", "Snapshot manifest is invalid."); }
         var actual = value.Binding;
         if (value.Schema != 1 || actual is null || actual.PatchId != binding.PatchId || actual.ModuleId != binding.ModuleId || actual.BeforeManifestSha256 != binding.BeforeManifestSha256 || !string.Equals(actual.DataRoot, binding.DataRoot, StringComparison.OrdinalIgnoreCase) || value.Entries is null || value.Entries.Length > EntryLimit) throw new PackageException("DATA_BACKUP_INTEGRITY", "Snapshot binding or inventory is invalid.");
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

@@ -1,3 +1,4 @@
+using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
@@ -65,7 +66,7 @@ public static partial class ModuleCatalog
         if (!trust.IsApproved(manifestHash)) throw new PackageException("UNTRUSTED", "Manifest is not enrolled in the trusted local policy.");
         ModuleManifest manifest;
         try { using var parsed = JsonDocument.Parse(manifestBytes); CheckDuplicateProperties(parsed.RootElement); manifest = JsonSerializer.Deserialize<ModuleManifest>(manifestBytes, JsonOptions) ?? throw new JsonException(); }
-        catch (JsonException) { throw new PackageException("MANIFEST_INVALID", "Module manifest JSON is invalid."); }
+        catch (JsonException caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); throw new PackageException("MANIFEST_INVALID", "Module manifest JSON is invalid."); }
         if (manifest.SchemaVersion != 1 || string.IsNullOrEmpty(manifest.ModuleId) || !Identifier().IsMatch(manifest.ModuleId) || !System.Version.TryParse(manifest.Version, out _) || string.IsNullOrWhiteSpace(manifest.EntryType) || manifest.DataSchemaVersion < 1 || manifest.Files is null || manifest.Dependencies is null) throw new PackageException("MANIFEST_INVALID", "Module identity or schema is invalid.");
         if (manifest.MinimumHostContractMajor < 1 || manifest.MaximumHostContractMajor < manifest.MinimumHostContractMajor || hostContractMajor < manifest.MinimumHostContractMajor || hostContractMajor > manifest.MaximumHostContractMajor) throw new PackageException("INCOMPATIBLE", "Module host contract is incompatible.");
         if (manifest.RequiredHostCapabilities is null || manifest.RequiredHostCapabilities.Any(c => c is not ("cloud-read/71" or "sidebar-navigation/73" or "project-selection/75"))) throw new PackageException("INCOMPATIBLE", "Required host capability is unavailable.");
@@ -106,7 +107,7 @@ public static partial class ModuleCatalog
     public static CatalogResult VerifyInventory(IEnumerable<string> packageDirectories, ModuleTrustPolicy trust, int hostContractMajor = 1)
     {
         var modules = new List<VerifiedModule>(); var errors = new List<CatalogError>(); var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var directory in packageDirectories) try { var module = Verify(directory, trust, hostContractMajor); if (!ids.Add(module.Manifest.ModuleId)) { modules.RemoveAll(m => m.Manifest.ModuleId == module.Manifest.ModuleId); throw new PackageException("DUPLICATE_MODULE", "Module identity appears twice."); } modules.Add(module); } catch (Exception ex) when (ex is PackageException or IOException or UnauthorizedAccessException) { errors.Add(new(directory, ex is PackageException p ? p.Code : "IO_ERROR", ex is PackageException ? ex.Message : "Module files could not be read.")); }
+        foreach (var directory in packageDirectories) try { var module = Verify(directory, trust, hostContractMajor); if (!ids.Add(module.Manifest.ModuleId)) { modules.RemoveAll(m => m.Manifest.ModuleId == module.Manifest.ModuleId); throw new PackageException("DUPLICATE_MODULE", "Module identity appears twice."); } modules.Add(module); } catch (Exception ex) when (ex is PackageException or IOException or UnauthorizedAccessException) { DiagnosticLog.Caught("host", ex); errors.Add(new(directory, ex is PackageException p ? p.Code : "IO_ERROR", ex is PackageException ? ex.Message : "Module files could not be read.")); }
         bool removed;
         do { removed = false; foreach (var module in modules.ToArray()) if (module.Manifest.Dependencies.Any(d => !modules.Any(m => m.Manifest.ModuleId == d.ModuleId && Version.Parse(m.Manifest.Version) >= Version.Parse(d.MinimumVersion)))) { modules.Remove(module); removed = true; errors.Add(new(module.Directory, "DEPENDENCY_MISSING", "A compatible explicit module dependency is absent.")); } } while (removed);
         return new(modules, errors);

@@ -1,3 +1,4 @@
+using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -69,7 +70,7 @@ public sealed class DriveListingCache : IDriveListingCache
             var reachable = Reachable(); DriveBoundary.Require(folders.Keys.All(reachable.Contains), "DRIVE_CACHE_SCOPE");
             status = status with { LastSynced = folders.Values.Select(x => (DateTimeOffset?)x.UpdatedAt).Max() };
         }
-        catch (JsonException) { throw new DriveBoundaryException("DRIVE_CACHE_INVALID"); }
+        catch (JsonException caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); throw new DriveBoundaryException("DRIVE_CACHE_INVALID"); }
     }
     HashSet<string> Reachable()
     {
@@ -108,8 +109,8 @@ public sealed class DriveListingCache : IDriveListingCache
             }
             completion.TrySetResult(updated with { Entries = updated.Entries.ToArray() });
         }
-        catch (OperationCanceledException) { completion.TrySetCanceled(linked.Token); }
-        catch (Exception error) { var code = DriveBoundary.ErrorCode(error, "DRIVE_LISTING_FAILED"); lock (gate) status = status with { ErrorCode = code }; completion.TrySetException(new DriveBoundaryException(code)); }
+        catch (OperationCanceledException caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); completion.TrySetCanceled(linked.Token); }
+        catch (Exception error) { DiagnosticLog.Caught("host", error); var code = DriveBoundary.ErrorCode(error, "DRIVE_LISTING_FAILED"); lock (gate) status = status with { ErrorCode = code }; completion.TrySetException(new DriveBoundaryException(code)); }
         finally { lock (gate) pending.Remove(folderId); }
     }
     void Persist()
@@ -117,7 +118,7 @@ public sealed class DriveListingCache : IDriveListingCache
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new CacheFileData(1, Scope, provider.IsSynthetic, folders.Values.ToArray()), Json); DriveBoundary.Require(bytes.Length <= 16 * 1024 * 1024, "DRIVE_CACHE_LIMIT");
         var temp = CacheFile + ".tmp-" + Guid.NewGuid().ToString("N");
         try { DriveBoundary.LocalPath(CacheFile); using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { output.Write(bytes); output.Flush(true); } File.Move(temp, CacheFile, true); status = status with { Persistent = true }; }
-        catch (IOException) { status = status with { Persistent = false }; }
+        catch (IOException caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); status = status with { Persistent = false }; }
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
     public Task WarmAsync(bool force = false, CancellationToken ct = default)
@@ -135,14 +136,14 @@ public sealed class DriveListingCache : IDriveListingCache
                 linked.Token.ThrowIfCancellationRequested(); if (!visited.Add(current.Id)) continue; DriveBoundary.Require(visited.Count <= 1000 && current.Depth <= 10, "DRIVE_TREE_LIMIT");
                 DriveCachedFolder? folder = null;
                 try { folder = await RefreshAsync(current.Id, force, linked.Token).ConfigureAwait(false); }
-                catch (DriveBoundaryException e) { error = e.Code; lock (gate) folders.TryGetValue(current.Id, out folder); }
+                catch (DriveBoundaryException e) { DiagnosticLog.Caught("host", e); error = e.Code; lock (gate) folders.TryGetValue(current.Id, out folder); }
                 if (folder is not null) foreach (var child in folder.Entries.Where(x => x.IsFolder && !visited.Contains(x.Id))) queue.Enqueue((child.Id, current.Depth + 1));
                 lock (gate) status = status with { Completed = visited.Count, Total = visited.Count + queue.Count };
             }
             lock (gate) status = status with { ErrorCode = error }; completion.TrySetResult();
         }
-        catch (OperationCanceledException) { completion.TrySetCanceled(linked.Token); }
-        catch (Exception error) { var code = DriveBoundary.ErrorCode(error, "DRIVE_WARM_FAILED"); lock (gate) status = status with { ErrorCode = code }; completion.TrySetException(new DriveBoundaryException(code)); }
+        catch (OperationCanceledException caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); completion.TrySetCanceled(linked.Token); }
+        catch (Exception error) { DiagnosticLog.Caught("host", error); var code = DriveBoundary.ErrorCode(error, "DRIVE_WARM_FAILED"); lock (gate) status = status with { ErrorCode = code }; completion.TrySetException(new DriveBoundaryException(code)); }
         finally { lock (gate) warming = null; }
     }
     public void Dispose() { lock (gate) { if (disposed) return; disposed = true; lifetime.Cancel(); } /* provider calls may still unwind; the CTS is retained until this cache is collectible. */ }

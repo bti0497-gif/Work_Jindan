@@ -119,28 +119,37 @@ public sealed partial class ReportDocument : UserControl, IWorkspaceDocument, IS
     }
     private async Task LoadAsync(long generation, long loadVersion)
     {
-        _loading = true; try
+        using var diagnostic = new global::Jindan.Contracts.DiagnosticLog.Operation("report-studio", "document.open", System.Reflection.Assembly.GetExecutingAssembly());
+        try
         {
-            if (Context.ProjectId is null) { RefreshLists(); Status("왼쪽에서 프로젝트를 선택해 주세요."); return; }
-            await AuthorizeProfile(false, CancellationToken.None);
-            var projectRows = await _services.Data.ListAsync(_services.Actor, new("projects"));
-            if (generation != _generation || loadVersion != _loadVersion) return;
-            _projectDisplayName = projectRows.FirstOrDefault(project => project.Id == Context.ProjectId)?.Fields.GetValueOrDefault("title", "선택한 프로젝트") ?? "프로젝트 선택";
-            var writable = await CanWriteProfile(CancellationToken.None); if (generation != _generation || loadVersion != _loadVersion) return; _profileWritable = writable; CheckStoreRoot(); if (writable) Directory.CreateDirectory(_projectRoot); var path = Path.Combine(_projectRoot, "workspace.json"); var bytes = ReadProfileBytes(path); if (bytes != null)
+            _loading = true; try
             {
-                var value = JsonNode.Parse(bytes)!; if (generation != _generation) return;
-                if (value["schema"]?.GetValue<int>() != 1 || value["userId"]?.GetValue<string>() != Context.UserId || value["projectId"]?.GetValue<string>() != Context.ProjectId) throw new InvalidDataException();
-                foreach (var item in value["reports"]?.AsArray() ?? []) _items.Add(item!.Deserialize<ReportItem>()!);
-                foreach (var item in value["materials"]?.AsArray() ?? []) _materials.Add(item!.Deserialize<EvidenceItem>()!);
-                foreach (var item in value["artifacts"]?.AsArray() ?? []) _artifacts.Add(item!.Deserialize<ArtifactItem>()!);
-                foreach (var item in value["savedReviews"]?.AsObject() ?? new JsonObject()) if (item.Value is JsonObject review) _savedReviews[item.Key] = (JsonObject)review.DeepClone();
-                LoadSpecializedState(value);
-                LoadFormattingState(value); LoadLibraryState(value); LoadLegacyState(value); LoadRecoveryState(value);
+                if (Context.ProjectId is null) { RefreshLists(); Status("왼쪽에서 프로젝트를 선택해 주세요."); return; }
+                await AuthorizeProfile(false, CancellationToken.None);
+                var projectRows = await _services.Data.ListAsync(_services.Actor, new("projects"));
+                if (generation != _generation || loadVersion != _loadVersion) return;
+                _projectDisplayName = projectRows.FirstOrDefault(project => project.Id == Context.ProjectId)?.Fields.GetValueOrDefault("title", "선택한 프로젝트") ?? "프로젝트 선택";
+                var writable = await CanWriteProfile(CancellationToken.None); if (generation != _generation || loadVersion != _loadVersion) return; _profileWritable = writable; CheckStoreRoot(); if (writable) Directory.CreateDirectory(_projectRoot); var path = Path.Combine(_projectRoot, "workspace.json"); var bytes = ReadProfileBytes(path); if (bytes != null)
+                {
+                    var value = JsonNode.Parse(bytes)!; if (generation != _generation) return;
+                    if (value["schema"]?.GetValue<int>() != 1 || value["userId"]?.GetValue<string>() != Context.UserId || value["projectId"]?.GetValue<string>() != Context.ProjectId) throw new InvalidDataException();
+                    foreach (var item in value["reports"]?.AsArray() ?? []) _items.Add(item!.Deserialize<ReportItem>()!);
+                    foreach (var item in value["materials"]?.AsArray() ?? []) _materials.Add(item!.Deserialize<EvidenceItem>()!);
+                    foreach (var item in value["artifacts"]?.AsArray() ?? []) _artifacts.Add(item!.Deserialize<ArtifactItem>()!);
+                    foreach (var item in value["savedReviews"]?.AsObject() ?? new JsonObject()) if (item.Value is JsonObject review) _savedReviews[item.Key] = (JsonObject)review.DeepClone();
+                    LoadSpecializedState(value);
+                    LoadFormattingState(value); LoadLibraryState(value); LoadLegacyState(value); LoadRecoveryState(value);
+                }
+                RefreshLists(); _profileExpectedSha = bytes == null ? null : Hash(bytes); _lastSavedProfileBytes = bytes?.ToArray(); _profileLoaded = true; _metadataGrid.ReadOnly = !writable; _dirty = false; Status("저장된 목록을 회수했습니다. 초안 생성 전 정확한 원본을 새로 분석·검토하세요. reportReady=false");
             }
-            RefreshLists(); _profileExpectedSha = bytes == null ? null : Hash(bytes); _lastSavedProfileBytes = bytes?.ToArray(); _profileLoaded = true; _metadataGrid.ReadOnly = !writable; _dirty = false; Status("저장된 목록을 회수했습니다. 초안 생성 전 정확한 원본을 새로 분석·검토하세요. reportReady=false");
+            catch (System.Exception caughtFailure) { DiagnosticLog.Caught("report-studio", caughtFailure); if (loadVersion == _loadVersion) Status("작업 목록을 읽지 못했습니다. 기존 파일은 보존했습니다."); }
+            finally { if (loadVersion == _loadVersion) _loading = false; }
         }
-        catch { if (loadVersion == _loadVersion) Status("작업 목록을 읽지 못했습니다. 기존 파일은 보존했습니다."); }
-        finally { if (loadVersion == _loadVersion) _loading = false; }
+        catch (Exception operationError)
+        {
+            diagnostic.Failed(operationError);
+            throw;
+        }
     }
     private void RefreshLists() { _binding = true; _reports.DataSource = null; _reports.DataSource = _items.ToList(); _reports.DisplayMember = nameof(ReportItem.Filename); _evidence.Items.Clear(); foreach (var item in _materials) _evidence.Items.Add(item); if (_reports.Items.Count > 0) _reports.SelectedIndex = 0; _binding = false; SelectReport(false); }
     private void SelectReport(bool cancelCurrent = true)
@@ -154,20 +163,38 @@ public sealed partial class ReportDocument : UserControl, IWorkspaceDocument, IS
         if (_loading) { Status("작업 목록을 읽는 중입니다."); return; }
         if (_running != null) { Status("진행 중인 작업을 취소하거나 완료 후 다시 실행하세요."); return; }
         using var cancellation = new CancellationTokenSource(); _running = cancellation; var generation = _generation;
-        try { await action(); } catch (OperationCanceledException) { if (generation == _generation) Status("작업을 취소했습니다. 취소된 산출물은 게시하지 않습니다."); } catch (ReportWorkspaceException error) { if (generation == _generation) Status("작업 보류: " + error.Code + " · 기존 파일과 현재 작업은 보존됩니다. 저장 충돌이면 새 문서에서 최신 상태를 열어 재검토하세요."); } catch { if (generation == _generation && !_status.Text.StartsWith("작업 보류", StringComparison.Ordinal)) Status("작업을 완료하지 못했습니다. 원본·검토·근거 연결을 확인하세요."); } finally { if (ReferenceEquals(_running, cancellation)) _running = null; }
+        try { await action(); } catch (OperationCanceledException caughtFailure) { DiagnosticLog.Caught("report-studio", caughtFailure); if (generation == _generation) Status("작업을 취소했습니다. 취소된 산출물은 게시하지 않습니다."); } catch (ReportWorkspaceException error) { DiagnosticLog.Caught("report-studio", error); if (generation == _generation) Status("작업 보류: " + error.Code + " · 기존 파일과 현재 작업은 보존됩니다. 저장 충돌이면 새 문서에서 최신 상태를 열어 재검토하세요."); } catch (System.Exception caughtFailure) { DiagnosticLog.Caught("report-studio", caughtFailure); if (generation == _generation && !_status.Text.StartsWith("작업 보류", StringComparison.Ordinal)) Status("작업을 완료하지 못했습니다. 원본·검토·근거 연결을 확인하세요."); } finally { if (ReferenceEquals(_running, cancellation)) _running = null; }
     }
     private CancellationToken Token => _running?.Token ?? CancellationToken.None;
     private async Task PickReport() { using var dialog = new OpenFileDialog { Filter = "기존 보고서|*.hwpx;*.hwp;*.pdf", Multiselect = true }; if (dialog.ShowDialog(this) != DialogResult.OK) return; foreach (var file in dialog.FileNames) await ImportSourceAsync(file); }
     public async Task ImportSourceAsync(string path)
     {
-        if (Context.ProjectId == null) throw new InvalidOperationException(); await AuthorizeProfile(false, Token); RequireLocal(_services is IReportWorkspaceAccess, "REPORT_AUTHORIZATION_UNAVAILABLE"); var asset = await ((IReportWorkspaceAccess)_services).ResolveExistingReportAssetAsync(Context, path, Token); var canWrite = await CanWriteProfile(Token); var filename = asset?.OriginalName ?? Path.GetFileName(path); var extension = Path.GetExtension(filename).ToLowerInvariant(); if (extension is not (".hwpx" or ".hwp" or ".pdf")) throw new InvalidDataException(); if (asset == null) { RequireLocal(canWrite, "VIEWER_NEW_ASSET_IMPORT_DENIED"); asset = await _services.Assets.ImportAsync(_services.Actor, Context.ProjectId, path, Token); }
-        if (_items.All(item => item.Sha256 != asset.Sha256)) _items.Add(new ReportItem(asset.Id, filename, asset.StoredPath, asset.Sha256)); _dirty = canWrite; RefreshLists(); _binding = true; _reports.SelectedIndex = _items.FindIndex(item => item.Sha256 == asset.Sha256); _binding = false; SelectReport(false); if (canWrite) await SaveAsync(Token);
+        using var diagnostic = new global::Jindan.Contracts.DiagnosticLog.Operation("report-studio", "document.import", System.Reflection.Assembly.GetExecutingAssembly());
+        try
+        {
+            if (Context.ProjectId == null) throw new InvalidOperationException(); await AuthorizeProfile(false, Token); RequireLocal(_services is IReportWorkspaceAccess, "REPORT_AUTHORIZATION_UNAVAILABLE"); var asset = await ((IReportWorkspaceAccess)_services).ResolveExistingReportAssetAsync(Context, path, Token); var canWrite = await CanWriteProfile(Token); var filename = asset?.OriginalName ?? Path.GetFileName(path); var extension = Path.GetExtension(filename).ToLowerInvariant(); if (extension is not (".hwpx" or ".hwp" or ".pdf")) throw new InvalidDataException(); if (asset == null) { RequireLocal(canWrite, "VIEWER_NEW_ASSET_IMPORT_DENIED"); asset = await _services.Assets.ImportAsync(_services.Actor, Context.ProjectId, path, Token); }
+            if (_items.All(item => item.Sha256 != asset.Sha256)) _items.Add(new ReportItem(asset.Id, filename, asset.StoredPath, asset.Sha256)); _dirty = canWrite; RefreshLists(); _binding = true; _reports.SelectedIndex = _items.FindIndex(item => item.Sha256 == asset.Sha256); _binding = false; SelectReport(false); if (canWrite) await SaveAsync(Token);
+        }
+        catch (Exception operationError)
+        {
+            diagnostic.Failed(operationError);
+            throw;
+        }
     }
     public Task OpenSourceAsync(string path) => ImportSourceAsync(path);
     public async Task PreviewAsync()
     {
-        var page = (int)_pageNumber.Value; var value = await Execute(Command("preview") with { Parameters = new() { ["filename"] = _current!.Filename, ["page"] = page.ToString(), ["scale"] = "1.5" } }); if (value["sourceSha256"]?.GetValue<string>() != _current.Sha256) throw new InvalidDataException();
-        var descriptor = value["pngBytes"]!["$workerFile"]!; var bytes = await File.ReadAllBytesAsync(descriptor["path"]!.GetValue<string>(), Token); if (Hash(bytes) != descriptor["sha256"]!.GetValue<string>()) throw new InvalidDataException(); using var stream = new MemoryStream(bytes); using var image = Image.FromStream(stream); var bitmap = new Bitmap(image); _pageImage.Image?.Dispose(); _pageImage.Image = bitmap; _previewPageCount = value["pageCount"]!.GetValue<int>(); _pageNumber.Maximum = _previewPageCount; _previewLabel.Text = $"{page} / {_previewPageCount} · {value["engine"]} · SHA {_current.Sha256[..12]} · 한글 실물 미승인"; _tabs.SelectedIndex = 0; Status("선택 원본 파일 바이트를 직접 표시합니다. PDF 연결본으로 대체하지 않습니다. 독립 렌더러이며 실제 한글 조판 승인은 별도입니다.");
+        using var diagnostic = new global::Jindan.Contracts.DiagnosticLog.Operation("report-studio", "document.open", System.Reflection.Assembly.GetExecutingAssembly());
+        try
+        {
+            var page = (int)_pageNumber.Value; var value = await Execute(Command("preview") with { Parameters = new() { ["filename"] = _current!.Filename, ["page"] = page.ToString(), ["scale"] = "1.5" } }); if (value["sourceSha256"]?.GetValue<string>() != _current.Sha256) throw new InvalidDataException();
+            var descriptor = value["pngBytes"]!["$workerFile"]!; var bytes = await File.ReadAllBytesAsync(descriptor["path"]!.GetValue<string>(), Token); if (Hash(bytes) != descriptor["sha256"]!.GetValue<string>()) throw new InvalidDataException(); using var stream = new MemoryStream(bytes); using var image = Image.FromStream(stream); var bitmap = new Bitmap(image); _pageImage.Image?.Dispose(); _pageImage.Image = bitmap; _previewPageCount = value["pageCount"]!.GetValue<int>(); _pageNumber.Maximum = _previewPageCount; _previewLabel.Text = $"{page} / {_previewPageCount} · {value["engine"]} · SHA {_current.Sha256[..12]} · 한글 실물 미승인"; _tabs.SelectedIndex = 0; Status("선택 원본 파일 바이트를 직접 표시합니다. PDF 연결본으로 대체하지 않습니다. 독립 렌더러이며 실제 한글 조판 승인은 별도입니다.");
+        }
+        catch (Exception operationError)
+        {
+            diagnostic.Failed(operationError);
+            throw;
+        }
     }
     private ReportCommand Command(string operation, string? reviewPath = null, string? filled = null) => _current != null ? new(operation, Context.ProjectId!, _current.Path, _current.Sha256, ContextPath: reviewPath, FilledPath: filled, Parameters: new() { ["filename"] = _current.Filename }, Evidence: _materials.Select(item => new ReportEvidence(item.Id, item.Path, item.Sha256)).ToArray()) : throw new InvalidOperationException();
     private async Task<JsonNode> Execute(ReportCommand command)
@@ -258,9 +285,31 @@ public sealed partial class ReportDocument : UserControl, IWorkspaceDocument, IS
     }
     private async Task ExportCollectionAsync() { await CreateCollectionAsync(); await ExportArtifactAsync(); }
     private async Task CreateCollectionAsync() { if (_reviewPath == null) throw new InvalidOperationException(); await Execute(Command("exportCollection", _reviewPath)); await SaveAsync(Token); }
-    public async Task ExportCollectionToAsync(string destination) { ExportDestination(destination); await CreateCollectionAsync(); await ExportLatestArtifactAsync(destination); }
+    public async Task ExportCollectionToAsync(string destination) {
+        using var diagnostic = new global::Jindan.Contracts.DiagnosticLog.Operation("report-studio", "document.export", System.Reflection.Assembly.GetExecutingAssembly());
+        try
+        {
+            ExportDestination(destination); await CreateCollectionAsync(); await ExportLatestArtifactAsync(destination);
+        }
+        catch (Exception operationError)
+        {
+            diagnostic.Failed(operationError);
+            throw;
+        }
+    }
     private async Task ImportCollectionAsync() { using var dialog = new OpenFileDialog { Filter = "작성 조사양식|*.hwpx" }; if (dialog.ShowDialog(this) != DialogResult.OK) return; await ImportCollectionFromAsync(dialog.FileName); }
-    public async Task ImportCollectionFromAsync(string path) { if (_reviewPath == null) throw new InvalidOperationException(); _returned = await Execute(Command("importCollection", _reviewPath, path)); _returnedFile = path; _returnedReviewSha = Hash(await File.ReadAllBytesAsync(_reviewPath, Token)); _summary.Text = "반환 후보 · 적용 전\n" + _returned.ToJsonString(new JsonSerializerOptions { WriteIndented = true }); }
+    public async Task ImportCollectionFromAsync(string path) {
+        using var diagnostic = new global::Jindan.Contracts.DiagnosticLog.Operation("report-studio", "document.import", System.Reflection.Assembly.GetExecutingAssembly());
+        try
+        {
+            if (_reviewPath == null) throw new InvalidOperationException(); _returned = await Execute(Command("importCollection", _reviewPath, path)); _returnedFile = path; _returnedReviewSha = Hash(await File.ReadAllBytesAsync(_reviewPath, Token)); _summary.Text = "반환 후보 · 적용 전\n" + _returned.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+        }
+        catch (Exception operationError)
+        {
+            diagnostic.Failed(operationError);
+            throw;
+        }
+    }
     private async Task ApplyReturnedAsync()
     {
         if (_returned == null) throw new InvalidOperationException(); var empty = _returned["rows"]!.AsArray().All(row => string.IsNullOrWhiteSpace(row!["value"]!.GetValue<string>())); var clear = empty && MessageBox.Show(this, "반환한 모든 입력 칸이 비어 있습니다. 선택 칸을 입력 대기용 빈값으로 명시 연결할까요?", "빈 입력칸 확인", MessageBoxButtons.YesNo) == DialogResult.Yes; await ApplyCollectionReturnAsync(clear);
@@ -286,7 +335,18 @@ public sealed partial class ReportDocument : UserControl, IWorkspaceDocument, IS
     private async Task InspectEvidenceAsync() { if (_evidence.SelectedItem is not EvidenceItem item) throw new InvalidOperationException(); await InspectMaterialAsync(item.Id); }
 
     private async Task ExportRecoveryAsync() { await CreateRecoveryAsync(); await ExportArtifactAsync(); }
-    public async Task ExportRecoveryToAsync(string destination) { ExportDestination(destination); await CreateRecoveryAsync(); await ExportLatestArtifactAsync(destination); }
+    public async Task ExportRecoveryToAsync(string destination) {
+        using var diagnostic = new global::Jindan.Contracts.DiagnosticLog.Operation("report-studio", "document.export", System.Reflection.Assembly.GetExecutingAssembly());
+        try
+        {
+            ExportDestination(destination); await CreateRecoveryAsync(); await ExportLatestArtifactAsync(destination);
+        }
+        catch (Exception operationError)
+        {
+            diagnostic.Failed(operationError);
+            throw;
+        }
+    }
     private async Task CreateRecoveryAsync()
     {
         if (_current == null) throw new InvalidOperationException(); await SaveAsync(Token); var files = new JsonArray(new JsonObject { ["id"] = "source", ["role"] = "source", ["filename"] = _current.Filename, ["parentIds"] = new JsonArray(), ["fileKey"] = "source" }); var evidence = new List<ReportEvidence>();
@@ -318,14 +378,23 @@ public sealed partial class ReportDocument : UserControl, IWorkspaceDocument, IS
     private void RemoveReport() { if (_current == null || MessageBox.Show(this, "보고서 목록의 연결만 제거합니다. 원본·생성 이력은 보존합니다.", "연결 제거", MessageBoxButtons.YesNo) != DialogResult.Yes) return; _items.Remove(_current); _dirty = true; RefreshLists(); }
     public async Task SaveAsync(CancellationToken ct = default)
     {
-        await _saveGate.WaitAsync(ct); try
+        using var diagnostic = new global::Jindan.Contracts.DiagnosticLog.Operation("report-studio", "document.save", System.Reflection.Assembly.GetExecutingAssembly());
+        try
         {
-            var generation = _generation; var context = Context; var scopeRoot = _projectRoot; await AuthorizeProfile(true, ct); RequireLocal(_profileLoaded, "REPORT_PROFILE_NOT_LOADED");
-            if (_disciplineEditorDirty && _disciplineWorkspace != null && _bundle != null) await UpdateDisciplineEditorAsync();
-            if (_current != null && _bundle != null && _decisions.Count > 0) { var expected = new JsonObject(); foreach (var row in AnalysisRows()) expected[row["id"]!.GetValue<string>()] = row["text"]?.GetValue<string>() ?? ""; _savedReviews[_current.Sha256] = new JsonObject { ["sourceSha256"] = _current.Sha256, ["fingerprint"] = _bundle["fingerprint"]!.DeepClone(), ["expected"] = expected, ["items"] = JsonSerializer.SerializeToNode(_decisions) }; }
-            var value = new JsonObject { ["schema"] = 1, ["userId"] = Context.UserId, ["projectId"] = Context.ProjectId, ["reports"] = JsonSerializer.SerializeToNode(_items), ["materials"] = JsonSerializer.SerializeToNode(_materials), ["artifacts"] = JsonSerializer.SerializeToNode(_artifacts), ["savedReviews"] = JsonSerializer.SerializeToNode(_savedReviews), ["reportReady"] = false, ["supervisorAccepted"] = false }; SaveSpecializedState(value); SaveFormattingState(value); SaveLibraryState(value); SaveLegacyState(value); SaveRecoveryState(value); await WriteProfileSnapshot(Encoding.UTF8.GetBytes(value.ToJsonString()), generation, context, scopeRoot, ct); _dirty = false; UpdateReportActions();
+            await _saveGate.WaitAsync(ct); try
+            {
+                var generation = _generation; var context = Context; var scopeRoot = _projectRoot; await AuthorizeProfile(true, ct); RequireLocal(_profileLoaded, "REPORT_PROFILE_NOT_LOADED");
+                if (_disciplineEditorDirty && _disciplineWorkspace != null && _bundle != null) await UpdateDisciplineEditorAsync();
+                if (_current != null && _bundle != null && _decisions.Count > 0) { var expected = new JsonObject(); foreach (var row in AnalysisRows()) expected[row["id"]!.GetValue<string>()] = row["text"]?.GetValue<string>() ?? ""; _savedReviews[_current.Sha256] = new JsonObject { ["sourceSha256"] = _current.Sha256, ["fingerprint"] = _bundle["fingerprint"]!.DeepClone(), ["expected"] = expected, ["items"] = JsonSerializer.SerializeToNode(_decisions) }; }
+                var value = new JsonObject { ["schema"] = 1, ["userId"] = Context.UserId, ["projectId"] = Context.ProjectId, ["reports"] = JsonSerializer.SerializeToNode(_items), ["materials"] = JsonSerializer.SerializeToNode(_materials), ["artifacts"] = JsonSerializer.SerializeToNode(_artifacts), ["savedReviews"] = JsonSerializer.SerializeToNode(_savedReviews), ["reportReady"] = false, ["supervisorAccepted"] = false }; SaveSpecializedState(value); SaveFormattingState(value); SaveLibraryState(value); SaveLegacyState(value); SaveRecoveryState(value); await WriteProfileSnapshot(Encoding.UTF8.GetBytes(value.ToJsonString()), generation, context, scopeRoot, ct); _dirty = false; UpdateReportActions();
+            }
+            finally { _saveGate.Release(); }
         }
-        finally { _saveGate.Release(); }
+        catch (Exception operationError)
+        {
+            diagnostic.Failed(operationError);
+            throw;
+        }
     }
     private Task RestoreSavedReview()
     {

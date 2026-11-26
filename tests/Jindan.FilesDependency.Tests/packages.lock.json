@@ -19,7 +19,10 @@
         }
       },
       "jindan.modulehost": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "Jindan.Contracts": "[1.0.0, )"
+        }
       }
     }
   }

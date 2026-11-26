@@ -21,7 +21,18 @@ public sealed class Module : RecordModule, IProjectSelectionModule75
 }
 public sealed class ProjectDocument : RecordDocument
 {
-    public override async Task RefreshAsync(string search = "") { await base.RefreshAsync(search); if (IsDirty) return; var processes = await Services.Data.ListAsync(Services.Actor, new("processes")); var today = DateOnly.FromDateTime(DateTime.Today); foreach (DataGridViewRow row in Grid.Rows) if (row.Tag is WorkRecord project) { var schedule = Schedule.Get(project.Fields, today); row.Cells["scheduleStatus"].Value = schedule.Status; row.Cells["periodProgress"].Value = Schedule.ProjectProgress(project, processes, today) + "%"; row.Cells["completionRatio"].Value = Schedule.CompletionRatio(processes.Where(r => r.ProjectId == project.Id)) + "%"; } }
+    public override async Task RefreshAsync(string search = "") {
+        using var diagnostic = new global::Jindan.Contracts.DiagnosticLog.Operation("projects", "document.open", System.Reflection.Assembly.GetExecutingAssembly());
+        try
+        {
+            await base.RefreshAsync(search); if (IsDirty) return; var processes = await Services.Data.ListAsync(Services.Actor, new("processes")); var today = DateOnly.FromDateTime(DateTime.Today); foreach (DataGridViewRow row in Grid.Rows) if (row.Tag is WorkRecord project) { var schedule = Schedule.Get(project.Fields, today); row.Cells["scheduleStatus"].Value = schedule.Status; row.Cells["periodProgress"].Value = Schedule.ProjectProgress(project, processes, today) + "%"; row.Cells["completionRatio"].Value = Schedule.CompletionRatio(processes.Where(r => r.ProjectId == project.Id)) + "%"; }
+        }
+        catch (Exception operationError)
+        {
+            diagnostic.Failed(operationError);
+            throw;
+        }
+    }
     public ProjectDocument(IWorkspaceServices services, RecordSchema schema, DocumentContext context) : base(services, schema, context)
     {
         Grid.Columns["status"]!.HeaderText = "관리 상태 (별도)"; Grid.Columns.Add("scheduleStatus", "기간 판정"); Grid.Columns.Add("periodProgress", "기간 경과율"); Grid.Columns.Add("completionRatio", "공정 완료 비율");

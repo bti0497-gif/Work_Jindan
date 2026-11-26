@@ -41,7 +41,7 @@ public sealed class LoginDialog : Form
             if (serverLogin is null && service?.IsInitialized != true) { message.Text = "최초 설정 후 로그인해 주세요."; return; }
             login.Enabled = false; message.Text = "";
             try { Actor = serverLogin is not null ? await serverLogin(name.Text.Trim(), password.Text, lifetime.Token) : await service!.LoginAsync(name.Text.Trim(), password.Text, lifetime.Token); if (IsDisposed || lifetime.IsCancellationRequested) return; LoginIdPreference72.Save(preferences, remember.Checked ? name.Text.Trim() : ""); DialogResult = DialogResult.OK; Close(); }
-            catch { if (!IsDisposed) { message.Text = serverLogin is null ? "아이디 또는 비밀번호를 확인해 주세요." : "서버 로그인 실패: 계정·활성 상태·연결을 확인하세요."; password.Focus(); } }
+            catch (System.Exception caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); if (!IsDisposed) { message.Text = serverLogin is null ? "아이디 또는 비밀번호를 확인해 주세요." : "서버 로그인 실패: 계정·활성 상태·연결을 확인하세요."; password.Focus(); } }
             finally { if (!IsDisposed) { password.Clear(); login.Enabled = true; } }
         };
         FormClosing += (_, _) => lifetime.Cancel();
@@ -54,15 +54,15 @@ public static class LoginIdPreference72
 {
     public static string Read(string? path)
     {
-        try { if (path is null || !File.Exists(path) || new FileInfo(path).Length > 4096) return ""; var id = JsonSerializer.Deserialize<string>(File.ReadAllText(path)); return id is { Length: <= 200 } ? id : ""; } catch { return ""; }
+        try { if (path is null || !File.Exists(path) || new FileInfo(path).Length > 4096) return ""; var id = JsonSerializer.Deserialize<string>(File.ReadAllText(path)); return id is { Length: <= 200 } ? id : ""; } catch (System.Exception caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); return ""; }
     }
     public static void Save(string? path, string id)
     {
         if (path is null || id.Length > 200) return;
         var temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
         try { Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!); File.WriteAllText(temporary, JsonSerializer.Serialize(id)); File.Move(temporary, path, true); }
-        catch { }
-        finally { try { if (File.Exists(temporary)) File.Delete(temporary); } catch { } }
+        catch (System.Exception caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); }
+        finally { try { if (File.Exists(temporary)) File.Delete(temporary); } catch (System.Exception caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); } }
     }
 }
 
@@ -76,6 +76,6 @@ sealed class LocalSetupDialog : Form
         var id = new TextBox { Width = 340, PlaceholderText = "아이디" }; var password = new TextBox { Width = 340, PlaceholderText = "비밀번호 (10자 이상)", UseSystemPasswordChar = true };
         var confirm = new CheckBox { Text = "새 로컬 작업공간을 만듭니다", AutoSize = true }; var notice = new Label { AutoSize = true }; var create = new Button { Text = "만들기", AutoSize = true };
         panel.Controls.AddRange([new Label { Text = "이 PC에서 사용할 첫 계정을 설정합니다.", AutoSize = true }, id, password, confirm, create, notice]); Controls.Add(panel); AcceptButton = create;
-        create.Click += async (_, _) => { create.Enabled = false; try { await identities.BootstrapAsync(id.Text.Trim(), password.Text, confirm.Checked); AccountName = id.Text.Trim(); DialogResult = DialogResult.OK; Close(); } catch { notice.Text = "아이디·비밀번호·설정 확인을 점검하세요."; } finally { password.Clear(); create.Enabled = true; } };
+        create.Click += async (_, _) => { create.Enabled = false; try { await identities.BootstrapAsync(id.Text.Trim(), password.Text, confirm.Checked); AccountName = id.Text.Trim(); DialogResult = DialogResult.OK; Close(); } catch (System.Exception caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); notice.Text = "아이디·비밀번호·설정 확인을 점검하세요."; } finally { password.Clear(); create.Enabled = true; } };
     }
 }

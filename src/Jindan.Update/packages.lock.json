@@ -2,8 +2,14 @@
   "version": 1,
   "dependencies": {
     "net10.0": {
-      "jindan.modulehost": {
+      "jindan.contracts": {
         "type": "Project"
+      },
+      "jindan.modulehost": {
+        "type": "Project",
+        "dependencies": {
+          "Jindan.Contracts": "[1.0.0, )"
+        }
       }
     }
   }

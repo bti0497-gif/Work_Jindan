@@ -1,4 +1,5 @@
 using System.IO;
+using Jindan.Contracts;
 using System.Reflection;
 using System.Text.Json;
 using System.Windows;
@@ -15,6 +16,17 @@ public partial class App : Application
     IStartupServer? server;
     protected override void OnStartup(StartupEventArgs e)
     {
+        DiagnosticLog.Start();
+        DispatcherUnhandledException += (_, args) =>
+        {
+            DiagnosticLog.Unhandled("Dispatcher", args.Exception, true);
+            if (args.Exception is OutOfMemoryException || Dispatcher.HasShutdownStarted) return;
+            args.Handled = true;
+            MessageBox.Show("작업 중 오류가 발생하여 프로그램을 종료합니다. 진단 로그에서 원인을 확인할 수 있습니다.", "기술진단팀");
+            Shutdown(2);
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_,a) => {if(a.ExceptionObject is Exception ex) DiagnosticLog.Unhandled("AppDomain",ex,a.IsTerminating);};
+        TaskScheduler.UnobservedTaskException += (_,a)=>DiagnosticLog.Unhandled("TaskScheduler",a.Exception,false);
         base.OnStartup(e);
         Branding.ApplyAccent();
         // This WPF startup uses its own preferences/logs. No legacy workspace migration or account copying.
@@ -30,12 +42,13 @@ public partial class App : Application
             var shell = new MainWindow(server, context, new StartupModuleLoader(AppContext.BaseDirectory));
             MainWindow = shell; shell.Show();
         }
-        catch
+        catch (System.Exception caughtFailure)
         {
+            DiagnosticLog.Caught("host", caughtFailure);
             diagnostic.Write("app.failure", "failure");
             MessageBox.Show("시작 화면을 불러오지 못했습니다. 프로그램 파일과 진단 로그를 확인해 주세요.", "기술진단팀", MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(2);
         }
     }
-    protected override void OnExit(ExitEventArgs e) { server?.Dispose(); base.OnExit(e); }
+    protected override void OnExit(ExitEventArgs e) { server?.Dispose(); DiagnosticLog.Close(); base.OnExit(e); }
 }

@@ -108,7 +108,7 @@ public sealed class WorkspaceSyncService(LocalWorkspace store, Identity actor, I
                     else issues.Add(new(entry.Kind, entry.Id, "LOCAL_REVISION_CHANGED"));
                 }
                 catch (OperationCanceledException) when (linked.IsCancellationRequested) { throw; }
-                catch (Exception error) { issues.Add(new(entry.Kind, entry.Id, SafeCode(error))); }
+                catch (Exception error) { DiagnosticLog.Caught("host", error); issues.Add(new(entry.Kind, entry.Id, SafeCode(error))); }
             }
             return new(attempted, acknowledged, issues, remote.IsSynthetic);
         }

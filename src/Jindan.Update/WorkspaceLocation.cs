@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
+using System.Text.Json;
 
 using Jindan.ModuleHost;
 
@@ -44,7 +45,7 @@ public static class WorkspaceLocation
             if (!names.SetEquals(["schema", "installationRoot", "dataRoot", "isManaged"])) throw new JsonException();
             registration = JsonSerializer.Deserialize<WorkspaceRegistration>(bytes, Json) ?? throw new JsonException();
         }
-        catch (JsonException) { throw new PackageException("WORKSPACE_DESCRIPTOR_INVALID", "Workspace descriptor is malformed; automatic update is blocked."); }
+        catch (JsonException caughtFailure) { DiagnosticLog.Caught("updater", caughtFailure); throw new PackageException("WORKSPACE_DESCRIPTOR_INVALID", "Workspace descriptor is malformed; automatic update is blocked."); }
         var data = Canonical(registration.DataRoot); var registeredRoot = Canonical(registration.InstallationRoot); NoLinks(data);
         var isManaged = data.Equals(managed, StringComparison.OrdinalIgnoreCase);
         if (registration.Schema != 1 || !registeredRoot.Equals(root, StringComparison.OrdinalIgnoreCase) || registration.IsManaged != isManaged) throw new PackageException("WORKSPACE_DESCRIPTOR_INVALID", "Workspace descriptor does not match this installation and location policy.");

@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
+using System.Text.Json;
 using Jindan.ModuleHost;
 
 namespace Jindan.Update;
@@ -27,10 +28,10 @@ public sealed class ApplicationLease : IDisposable
                 }
                 return new(stream);
             }
-            catch { stream.Dispose(); throw; }
+            catch (System.Exception caughtFailure) { DiagnosticLog.Caught("updater", caughtFailure); stream.Dispose(); throw; }
         }
-        catch (IOException) { throw new PackageException("APP_RUNNING_OR_UPDATING", "Application or another update owns this installation lease."); }
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException) { throw new PackageException("RECOVERY_REQUIRED", "Update journal requires recovery before application start."); }
+        catch (IOException caughtFailure) { DiagnosticLog.Caught("updater", caughtFailure); throw new PackageException("APP_RUNNING_OR_UPDATING", "Application or another update owns this installation lease."); }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) { DiagnosticLog.Caught("updater", ex); throw new PackageException("RECOVERY_REQUIRED", "Update journal requires recovery before application start."); }
     }
     public void Dispose() => stream.Dispose();
 }
@@ -104,7 +105,7 @@ public sealed partial class UpdateCoordinator(ModuleTrustPolicy trust, int hostC
             }
             return journal;
         }
-        catch (Exception ex) when (ex is JsonException or PackageException) { throw new PackageException("JOURNAL_INVALID", "Update journal cannot be recovered automatically."); }
+        catch (Exception ex) when (ex is JsonException or PackageException) { DiagnosticLog.Caught("updater", ex); throw new PackageException("JOURNAL_INVALID", "Update journal cannot be recovered automatically."); }
     }
     private static void UniqueJournalProperties(JsonElement element)
     {
@@ -131,89 +132,140 @@ public sealed partial class UpdateCoordinator(ModuleTrustPolicy trust, int hostC
     }
     public Task RecoverInterruptedAsync(string installationRoot, CancellationToken cancellationToken = default, Action<string>? durableStageObserver = null)
     {
-        cancellationToken.ThrowIfCancellationRequested(); var root = Path.GetFullPath(installationRoot);
-        using var lease = ApplicationLease.Acquire(root, allowPendingUpdate: true); var journal = ReadJournal(root);
-        if (journal is not null && journal.Stage is not ("committed" or "rolled-back")) Restore(root, journal, durableStageObserver);
-        return Task.CompletedTask;
+        using var diagnostic = new global::Jindan.Contracts.DiagnosticLog.Operation("updater", "update.rollback", System.Reflection.Assembly.GetExecutingAssembly());
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested(); var root = Path.GetFullPath(installationRoot);
+            using var lease = ApplicationLease.Acquire(root, allowPendingUpdate: true); var journal = ReadJournal(root);
+            if (journal is not null && journal.Stage is not ("committed" or "rolled-back")) Restore(root, journal, durableStageObserver);
+            return Task.CompletedTask;
+        }
+        catch (Exception operationError)
+        {
+            diagnostic.Failed(operationError);
+            throw;
+        }
     }
     public Task RollbackLastAsync(string installationRoot, CancellationToken cancellationToken = default, Action<string>? durableStageObserver = null)
     {
-        cancellationToken.ThrowIfCancellationRequested(); var root = Path.GetFullPath(installationRoot);
-        using var lease = ApplicationLease.Acquire(root, allowPendingUpdate: true); var journal = ReadJournal(root) ?? throw new PackageException("ROLLBACK_MISSING", "No applied transaction exists.");
-        if (journal.Stage != "committed") throw new PackageException("ROLLBACK_STATE", "Only the latest committed package can be rolled back explicitly.");
-        if (journal.DataSnapshot && TreeFingerprint(Path.Combine(root, "data")) != journal.DataAfterFingerprint) throw new PackageException("DATA_CHANGED", "User data changed after migration; automatic schema downgrade is blocked.");
-        Restore(root, journal, durableStageObserver); return Task.CompletedTask;
+        using var diagnostic = new global::Jindan.Contracts.DiagnosticLog.Operation("updater", "update.rollback", System.Reflection.Assembly.GetExecutingAssembly());
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested(); var root = Path.GetFullPath(installationRoot);
+            using var lease = ApplicationLease.Acquire(root, allowPendingUpdate: true); var journal = ReadJournal(root) ?? throw new PackageException("ROLLBACK_MISSING", "No applied transaction exists.");
+            if (journal.Stage != "committed") throw new PackageException("ROLLBACK_STATE", "Only the latest committed package can be rolled back explicitly.");
+            if (journal.DataSnapshot && TreeFingerprint(Path.Combine(root, "data")) != journal.DataAfterFingerprint) throw new PackageException("DATA_CHANGED", "User data changed after migration; automatic schema downgrade is blocked.");
+            Restore(root, journal, durableStageObserver); return Task.CompletedTask;
+        }
+        catch (Exception operationError)
+        {
+            diagnostic.Failed(operationError);
+            throw;
+        }
     }
     public async Task<PatchResult> ApplyAsync(PatchRequest request, Func<string, CancellationToken, Task<bool>> healthCheck, IDataSchemaMigration? migration = null, TimeSpan? healthTimeout = null, Action<string>? durableStageObserver = null, CancellationToken cancellationToken = default, IReadOnlyList<string>? dependencyDirectories = null)
     {
-        ArgumentNullException.ThrowIfNull(healthCheck); Identifier(request.ModuleId); Identifier(request.PatchId);
-        if (healthTimeout is { } configuredTimeout && (configuredTimeout <= TimeSpan.Zero || configuredTimeout > TimeSpan.FromMinutes(10))) throw new PackageException("TIMEOUT_INVALID", "Health timeout must be positive and at most ten minutes.");
-        var root = Path.GetFullPath(request.InstallationRoot); using var lease = ApplicationLease.Acquire(root, allowPendingUpdate: true);
-        Directory.CreateDirectory(StateRoot(root)); ModuleCatalog.RejectReparse(StateRoot(root));
-        var prior = ReadJournal(root);
-        if (prior is not null && prior.Stage is not ("committed" or "rolled-back")) throw new PackageException("RECOVERY_REQUIRED", "An interrupted transaction requires recovery before applying another patch.");
-        var ledgerPath = Path.Combine(StateRoot(root), "applied.json");
-        if (File.Exists(ledgerPath)) { ModuleCatalog.RejectReparse(ledgerPath); if (new FileInfo(ledgerPath).Length > 1024 * 1024) throw new PackageException("LEDGER_INVALID", "Patch ledger exceeds its limit."); }
-        var applied = File.Exists(ledgerPath) ? JsonSerializer.Deserialize<string[]>(File.ReadAllBytes(ledgerPath)) ?? throw new PackageException("LEDGER_INVALID", "Patch ledger is invalid.") : [];
-        if (applied.Length > 10000 || applied.Distinct(StringComparer.Ordinal).Count() != applied.Length) throw new PackageException("LEDGER_INVALID", "Patch ledger identities are invalid.");
-        foreach (var id in applied) Identifier(id);
-        if (applied.Contains(request.PatchId, StringComparer.Ordinal)) throw new PackageException("PATCH_ALREADY_APPLIED", "Patch identity was already committed.");
-        var current = ModuleCatalog.Verify(PackagePath(root, request.ModuleId), rollbackTrust, rollbackHost);
-        var candidate = ModuleCatalog.Verify(request.CandidateDirectory, rollbackTrust, rollbackHost);
-        if (candidate.Manifest.ModuleId != request.ModuleId || current.Manifest.ModuleId != request.ModuleId) throw new PackageException("MODULE_MISMATCH", "Patch targets another module identity.");
-        if (candidate.Manifest.Dependencies.Length > 0)
-        {
-            if (dependencyDirectories is null) throw new PackageException("DEPENDENCY_MISSING", "Patch dependencies require an explicit trusted inventory.");
-            var dependencies = ModuleCatalog.VerifyInventory(dependencyDirectories.Prepend(candidate.Directory), rollbackTrust, rollbackHost);
-            if (dependencies.Errors.Count > 0 || !dependencies.Modules.Any(m => m.Manifest.ModuleId == candidate.Manifest.ModuleId)) throw new PackageException("DEPENDENCY_MISSING", "Patch dependencies are missing or invalid.");
-        }
-        if (current.Manifest.Version != request.ExpectedVersion) throw new PackageException("STALE_VERSION", "Installed module changed since patch selection.");
-        if (Version.Parse(candidate.Manifest.Version) <= Version.Parse(current.Manifest.Version)) throw new PackageException("VERSION_INVALID", "Patch must advance its module version.");
-        var changesSchema = current.Manifest.DataSchemaVersion != candidate.Manifest.DataSchemaVersion;
-        var workspaceLocation = WorkspaceLocation.ReadForUpdate(root, changesSchema);
-        if (changesSchema && File.Exists(Path.Combine(root, WorkspaceLocation.DescriptorName)) && !Directory.Exists(workspaceLocation.DataRoot)) throw new PackageException("WORKSPACE_DATA_MISSING", "Registered workspace data is absent; restore or review its location before schema migration.");
-        if (changesSchema && (migration is null || migration.FromSchema != current.Manifest.DataSchemaVersion || migration.ToSchema != candidate.Manifest.DataSchemaVersion)) throw new PackageException("MIGRATION_REQUIRED", "An explicit schema migration and snapshot restoration are required.");
-        CheckWritablePackage(current.Directory); cancellationToken.ThrowIfCancellationRequested();
-        var journal = new UpdateJournal { PatchId = request.PatchId, ModuleId = request.ModuleId, Stage = "prepared", BeforeVersion = current.Manifest.Version, AfterVersion = candidate.Manifest.Version, BeforeManifestSha256 = current.ManifestSha256, AfterManifestSha256 = candidate.ManifestSha256, DataSnapshot = changesSchema };
-        var transactionDirectory = Path.GetDirectoryName(Slot(root, journal, "staged"))!;
-        if (Directory.Exists(transactionDirectory)) throw new PackageException("PATCH_DIRECTORY_EXISTS", "Patch staging directory already exists.");
-        var staged = Slot(root, journal, "staged"); CopyTree(candidate.Directory, staged);
-        var stagedChecked = ModuleCatalog.Verify(staged, rollbackTrust, rollbackHost);
-        if (stagedChecked.ManifestSha256 != candidate.ManifestSha256) throw new PackageException("STAGING_CHANGED", "Staged package differs from the approved candidate.");
-        if (changesSchema)
-        {
-            var data = Path.Combine(root, "data"); Directory.CreateDirectory(data);
-            journal = journal with { DataSnapshotManifestSha256 = DataSnapshot.Publish(data, Slot(root, journal, "data-before"), SnapshotBinding(root, journal), cancellationToken, durableStageObserver) };
-        }
-        AtomicJson(JournalPath(root), journal); durableStageObserver?.Invoke(journal.Stage);
+        using var diagnostic = new global::Jindan.Contracts.DiagnosticLog.Operation("updater", "update.apply", System.Reflection.Assembly.GetExecutingAssembly());
         try
         {
-            Directory.Move(current.Directory, Slot(root, journal, "previous"));
-            journal = journal with { Stage = "old-renamed" }; AtomicJson(JournalPath(root), journal); durableStageObserver?.Invoke(journal.Stage);
-            Directory.Move(staged, current.Directory);
-            journal = journal with { Stage = "candidate-promoted" }; AtomicJson(JournalPath(root), journal); durableStageObserver?.Invoke(journal.Stage);
-            if (changesSchema) await migration!.ApplyAsync(Path.Combine(root, "data"), cancellationToken);
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(healthTimeout ?? TimeSpan.FromSeconds(20));
-            // Cancellation bounds the wait; also await the owner's cleanup before any rollback touches DLLs.
-            var healthTask = healthCheck(current.Directory, timeout.Token);
-            bool healthy;
-            try { healthy = await healthTask.WaitAsync(timeout.Token); }
-            catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+            ArgumentNullException.ThrowIfNull(healthCheck); Identifier(request.ModuleId); Identifier(request.PatchId);
+            if (healthTimeout is { } configuredTimeout && (configuredTimeout <= TimeSpan.Zero || configuredTimeout > TimeSpan.FromMinutes(10))) throw new PackageException("TIMEOUT_INVALID", "Health timeout must be positive and at most ten minutes.");
+            var root = Path.GetFullPath(request.InstallationRoot); using var lease = ApplicationLease.Acquire(root, allowPendingUpdate: true);
+            Directory.CreateDirectory(StateRoot(root)); ModuleCatalog.RejectReparse(StateRoot(root));
+            var prior = ReadJournal(root);
+            if (prior is not null && prior.Stage is not ("committed" or "rolled-back")) throw new PackageException("RECOVERY_REQUIRED", "An interrupted transaction requires recovery before applying another patch.");
+            var ledgerPath = Path.Combine(StateRoot(root), "applied.json");
+            if (File.Exists(ledgerPath)) { ModuleCatalog.RejectReparse(ledgerPath); if (new FileInfo(ledgerPath).Length > 1024 * 1024) throw new PackageException("LEDGER_INVALID", "Patch ledger exceeds its limit."); }
+            var applied = File.Exists(ledgerPath) ? JsonSerializer.Deserialize<string[]>(File.ReadAllBytes(ledgerPath)) ?? throw new PackageException("LEDGER_INVALID", "Patch ledger is invalid.") : [];
+            if (applied.Length > 10000 || applied.Distinct(StringComparer.Ordinal).Count() != applied.Length) throw new PackageException("LEDGER_INVALID", "Patch ledger identities are invalid.");
+            foreach (var id in applied) Identifier(id);
+            if (applied.Contains(request.PatchId, StringComparer.Ordinal)) throw new PackageException("PATCH_ALREADY_APPLIED", "Patch identity was already committed.");
+            VerifiedModule InspectPackage(string path)
             {
-                try { await healthTask.WaitAsync(TimeSpan.FromSeconds(5)); }
-                catch (TimeoutException) when (!healthTask.IsCompleted) { throw new PackageException("HEALTH_CLEANUP_PENDING", "Health owner did not confirm process cleanup; application remains stopped pending explicit recovery."); }
-                catch { /* Completed cancellation/fault confirms that the health owner's cleanup returned. */ }
-                throw;
+                using var check = new global::Jindan.Contracts.DiagnosticLog.Operation("updater", "update.check", GetType().Assembly);
+                try { return ModuleCatalog.Verify(path, rollbackTrust, rollbackHost); }
+                catch (Exception error) { check.Failed(error); throw; }
             }
-            if (!healthy) throw new PackageException("HEALTH_FAILED", "New package failed its health check.");
-            journal = journal with { Stage = "health-passed", DataAfterFingerprint = changesSchema ? TreeFingerprint(Path.Combine(root, "data")) : null }; AtomicJson(JournalPath(root), journal); durableStageObserver?.Invoke(journal.Stage);
-            AtomicJson(ledgerPath, applied.Append(request.PatchId).ToArray());
-            journal = journal with { Stage = "committed" }; AtomicJson(JournalPath(root), journal); durableStageObserver?.Invoke(journal.Stage);
-            return new(request.PatchId, request.ModuleId, current.Manifest.Version, candidate.Manifest.Version, "committed", current.ManifestSha256, candidate.ManifestSha256);
+            var current = InspectPackage(PackagePath(root, request.ModuleId));
+            var candidate = InspectPackage(request.CandidateDirectory);
+            if (candidate.Manifest.ModuleId != request.ModuleId || current.Manifest.ModuleId != request.ModuleId) throw new PackageException("MODULE_MISMATCH", "Patch targets another module identity.");
+            if (candidate.Manifest.Dependencies.Length > 0)
+            {
+                if (dependencyDirectories is null) throw new PackageException("DEPENDENCY_MISSING", "Patch dependencies require an explicit trusted inventory.");
+                var dependencies = ModuleCatalog.VerifyInventory(dependencyDirectories.Prepend(candidate.Directory), rollbackTrust, rollbackHost);
+                if (dependencies.Errors.Count > 0 || !dependencies.Modules.Any(m => m.Manifest.ModuleId == candidate.Manifest.ModuleId)) throw new PackageException("DEPENDENCY_MISSING", "Patch dependencies are missing or invalid.");
+            }
+            if (current.Manifest.Version != request.ExpectedVersion) throw new PackageException("STALE_VERSION", "Installed module changed since patch selection.");
+            if (Version.Parse(candidate.Manifest.Version) <= Version.Parse(current.Manifest.Version)) throw new PackageException("VERSION_INVALID", "Patch must advance its module version.");
+            var changesSchema = current.Manifest.DataSchemaVersion != candidate.Manifest.DataSchemaVersion;
+            var workspaceLocation = WorkspaceLocation.ReadForUpdate(root, changesSchema);
+            if (changesSchema && File.Exists(Path.Combine(root, WorkspaceLocation.DescriptorName)) && !Directory.Exists(workspaceLocation.DataRoot)) throw new PackageException("WORKSPACE_DATA_MISSING", "Registered workspace data is absent; restore or review its location before schema migration.");
+            if (changesSchema && (migration is null || migration.FromSchema != current.Manifest.DataSchemaVersion || migration.ToSchema != candidate.Manifest.DataSchemaVersion)) throw new PackageException("MIGRATION_REQUIRED", "An explicit schema migration and snapshot restoration are required.");
+            CheckWritablePackage(current.Directory); cancellationToken.ThrowIfCancellationRequested();
+            var journal = new UpdateJournal { PatchId = request.PatchId, ModuleId = request.ModuleId, Stage = "prepared", BeforeVersion = current.Manifest.Version, AfterVersion = candidate.Manifest.Version, BeforeManifestSha256 = current.ManifestSha256, AfterManifestSha256 = candidate.ManifestSha256, DataSnapshot = changesSchema };
+            var transactionDirectory = Path.GetDirectoryName(Slot(root, journal, "staged"))!;
+            if (Directory.Exists(transactionDirectory)) throw new PackageException("PATCH_DIRECTORY_EXISTS", "Patch staging directory already exists.");
+            var staged = Slot(root, journal, "staged"); CopyTree(candidate.Directory, staged);
+            var stagedChecked = ModuleCatalog.Verify(staged, rollbackTrust, rollbackHost);
+            if (stagedChecked.ManifestSha256 != candidate.ManifestSha256) throw new PackageException("STAGING_CHANGED", "Staged package differs from the approved candidate.");
+            if (changesSchema)
+            {
+                var data = Path.Combine(root, "data"); Directory.CreateDirectory(data);
+                journal = journal with { DataSnapshotManifestSha256 = DataSnapshot.Publish(data, Slot(root, journal, "data-before"), SnapshotBinding(root, journal), cancellationToken, durableStageObserver) };
+            }
+            AtomicJson(JournalPath(root), journal); durableStageObserver?.Invoke(journal.Stage);
+            try
+            {
+                Directory.Move(current.Directory, Slot(root, journal, "previous"));
+                journal = journal with { Stage = "old-renamed" }; AtomicJson(JournalPath(root), journal); durableStageObserver?.Invoke(journal.Stage);
+                Directory.Move(staged, current.Directory);
+                journal = journal with { Stage = "candidate-promoted" }; AtomicJson(JournalPath(root), journal); durableStageObserver?.Invoke(journal.Stage);
+                if (changesSchema) await migration!.ApplyAsync(Path.Combine(root, "data"), cancellationToken);
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeout.CancelAfter(healthTimeout ?? TimeSpan.FromSeconds(20));
+                // Cancellation bounds the wait; also await the owner's cleanup before any rollback touches DLLs.
+                var healthTask = VerifyHealthAsync();
+                async Task<bool> VerifyHealthAsync()
+                {
+                    using var verify = new global::Jindan.Contracts.DiagnosticLog.Operation("updater", "update.verify", GetType().Assembly);
+                    try
+                    {
+                        var ok = await healthCheck(current.Directory, timeout.Token);
+                        if (!ok) verify.Failed(new InvalidDataException());
+                        return ok;
+                    }
+                    catch (Exception error) { verify.Failed(error); throw; }
+                }
+                bool healthy;
+                try { healthy = await healthTask.WaitAsync(timeout.Token); }
+                catch (OperationCanceledException caughtFailure) when (timeout.IsCancellationRequested)
+                {
+                    DiagnosticLog.Caught("updater", caughtFailure);
+                    try { await healthTask.WaitAsync(TimeSpan.FromSeconds(5)); }
+                    catch (TimeoutException cleanupFailure) when (!healthTask.IsCompleted) { DiagnosticLog.Caught("updater", cleanupFailure); throw new PackageException("HEALTH_CLEANUP_PENDING", "Health owner did not confirm process cleanup; application remains stopped pending explicit recovery."); }
+                    catch (System.Exception cleanupFailure) { DiagnosticLog.Caught("updater", cleanupFailure); /* Completed cancellation/fault confirms that the health owner's cleanup returned. */ }
+                    throw;
+                }
+                if (!healthy) throw new PackageException("HEALTH_FAILED", "New package failed its health check.");
+                journal = journal with { Stage = "health-passed", DataAfterFingerprint = changesSchema ? TreeFingerprint(Path.Combine(root, "data")) : null }; AtomicJson(JournalPath(root), journal); durableStageObserver?.Invoke(journal.Stage);
+                AtomicJson(ledgerPath, applied.Append(request.PatchId).ToArray());
+                journal = journal with { Stage = "committed" }; AtomicJson(JournalPath(root), journal); durableStageObserver?.Invoke(journal.Stage);
+                global::Jindan.Contracts.DiagnosticLog.Write("updater", "module.version", "info", ctx: new()
+                {
+                    ["moduleId"] = request.ModuleId,
+                    ["beforeVersion"] = Version.TryParse(current.Manifest.Version, out var before) ? before : null,
+                    ["afterVersion"] = Version.TryParse(candidate.Manifest.Version, out var after) ? after : null
+                }, assembly: GetType().Assembly);
+                return new(request.PatchId, request.ModuleId, current.Manifest.Version, candidate.Manifest.Version, "committed", current.ManifestSha256, candidate.ManifestSha256);
+            }
+            catch (PackageException ex) when (ex.Code == "HEALTH_CLEANUP_PENDING") { DiagnosticLog.Caught("updater", ex); AtomicJson(JournalPath(root), journal with { Stage = "health-cleanup-pending" }); throw; }
+            catch (System.Exception caughtFailure) { DiagnosticLog.Caught("updater", caughtFailure); Restore(root, journal, durableStageObserver); throw; }
         }
-        catch (PackageException ex) when (ex.Code == "HEALTH_CLEANUP_PENDING") { AtomicJson(JournalPath(root), journal with { Stage = "health-cleanup-pending" }); throw; }
-        catch { Restore(root, journal, durableStageObserver); throw; }
+        catch (Exception operationError)
+        {
+            diagnostic.Failed(operationError);
+            throw;
+        }
     }
 
 }

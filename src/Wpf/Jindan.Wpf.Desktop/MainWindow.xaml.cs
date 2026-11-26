@@ -1,3 +1,4 @@
+using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
 using System.ComponentModel;
 using System.Windows;
 using Jindan.Startup;
@@ -53,8 +54,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             }
             Close();
         }
-        catch
+        catch (System.Exception caughtFailure)
         {
+            DiagnosticLog.Caught("host", caughtFailure);
             context.Trace("app.failure", "failure"); server.Disconnect();
             MessageBox.Show(this, "로그인·프로젝트 화면을 불러오지 못했습니다. 프로그램 파일을 확인해 주세요.", "시작 오류", MessageBoxButton.OK, MessageBoxImage.Error);
             context.ExitRequested = true; Close();
@@ -86,8 +88,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 AppTitle.Title = Title = $"더죤환경기술 · {project.Name}";
             }
         }
-        catch
+        catch (System.Exception caughtFailure)
         {
+            DiagnosticLog.Caught("host", caughtFailure);
             context.Trace("app.failure", "failure");
             MessageBox.Show(this, "프로젝트 열기 창을 열지 못했습니다. 현재 프로젝트는 유지됩니다.", "프로젝트 열기", MessageBoxButton.OK, MessageBoxImage.Error);
         }

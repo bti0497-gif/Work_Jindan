@@ -82,5 +82,16 @@ public sealed class TaskDocument : RecordDocument
         base.Dispose(disposing);
     }
     private void ApplyDay() { Grid.CurrentCell = null; var day = calendar.SelectionStart.ToString("yyyy-MM-dd"); foreach (DataGridViewRow row in Grid.Rows) if (row.Tag is WorkRecord record) { var start = record.Fields.GetValueOrDefault("startDate", ""); var end = record.Fields.GetValueOrDefault("endDate", start); row.Visible = string.CompareOrdinal(start, day) <= 0 && string.CompareOrdinal(end, day) >= 0; } }
-    public override async Task RefreshAsync(string search = "") { await base.RefreshAsync(search); calendar.BoldedDates = Grid.Rows.Cast<DataGridViewRow>().Select(r => r.Tag).OfType<WorkRecord>().Select(r => r.Fields.GetValueOrDefault("startDate")).Where(v => DateTime.TryParse(v, out _)).Select(v => DateTime.Parse(v!)).ToArray(); if (selectedDateOnly.Checked) ApplyDay(); }
+    public override async Task RefreshAsync(string search = "") {
+        using var diagnostic = new global::Jindan.Contracts.DiagnosticLog.Operation("tasks", "document.open", System.Reflection.Assembly.GetExecutingAssembly());
+        try
+        {
+            await base.RefreshAsync(search); calendar.BoldedDates = Grid.Rows.Cast<DataGridViewRow>().Select(r => r.Tag).OfType<WorkRecord>().Select(r => r.Fields.GetValueOrDefault("startDate")).Where(v => DateTime.TryParse(v, out _)).Select(v => DateTime.Parse(v!)).ToArray(); if (selectedDateOnly.Checked) ApplyDay();
+        }
+        catch (Exception operationError)
+        {
+            diagnostic.Failed(operationError);
+            throw;
+        }
+    }
 }

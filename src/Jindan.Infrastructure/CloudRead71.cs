@@ -1,3 +1,4 @@
+using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
@@ -25,7 +26,7 @@ public sealed partial class CloudReadService71 : ICloudReadService
     public CloudReadService71(Diagnostic71? diagnostic = null, HttpMessageHandler? handler = null, Func<Uri, Task>? browser = null)
     {
         log = diagnostic;
-        http = new(handler ?? new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
+        http = new(new DiagnosticHttpHandler(handler ?? new HttpClientHandler { AllowAutoRedirect = false })) { Timeout = TimeSpan.FromSeconds(30) };
         openBrowser = browser ?? (uri => { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); return Task.CompletedTask; });
     }
     public void Disconnect() { Interlocked.Increment(ref generation); session.Cancel(); driveToken = boardToken = ""; log?.Write("cloud.disconnect", "success"); }
@@ -40,9 +41,9 @@ public sealed partial class CloudReadService71 : ICloudReadService
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(wait.Token, session.Token);
         var timer = Stopwatch.StartNew(); log?.Write(operation, "start");
         try { var result = await action(linked.Token).ConfigureAwait(false); linked.Token.ThrowIfCancellationRequested(); if (stamp != Interlocked.Read(ref generation)) throw new OperationCanceledException(); log?.Write(operation, "success", timer.ElapsedMilliseconds); return result; }
-        catch (OperationCanceledException) { if (stamp != Interlocked.Read(ref generation)) driveToken = boardToken = ""; log?.Write(operation, "cancelled", timer.ElapsedMilliseconds); throw; }
-        catch (CloudConnectionException error) { log?.Write(operation, "failure", timer.ElapsedMilliseconds, code: error.Message); throw; }
-        catch { log?.Write(operation, "failure", timer.ElapsedMilliseconds); throw new CloudConnectionException("CLOUD_REQUEST_FAILED"); }
+        catch (OperationCanceledException caughtFailure) { DiagnosticLog.Caught("cloud", caughtFailure); if (stamp != Interlocked.Read(ref generation)) driveToken = boardToken = ""; log?.Write(operation, "cancelled", timer.ElapsedMilliseconds); throw; }
+        catch (CloudConnectionException error) { DiagnosticLog.Caught("cloud", error); log?.Write(operation, "failure", timer.ElapsedMilliseconds, code: error.Message); throw; }
+        catch (System.Exception caughtFailure) { DiagnosticLog.Caught("cloud", caughtFailure); log?.Write(operation, "failure", timer.ElapsedMilliseconds); throw new CloudConnectionException("CLOUD_REQUEST_FAILED"); }
         finally { gate.Release(); }
     }
     static void Require(bool condition, string code) { if (!condition) throw new CloudConnectionException(code); }

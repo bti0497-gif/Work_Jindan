@@ -1,4 +1,5 @@
-﻿using System.Security.Cryptography;
+﻿using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -49,14 +50,14 @@ public sealed class SyncStore
     private State ReadOne(string path)
     {
         NoLinks(path); SyncValidation.Require(new FileInfo(path).Length <= MaximumBytes, "STORE_LIMIT");
-        try { var bytes = File.ReadAllBytes(path); using var document = JsonDocument.Parse(bytes, new() { MaxDepth = 48 }); RejectDuplicates(document.RootElement); return Validate(JsonSerializer.Deserialize<State>(bytes, Json) ?? throw new JsonException()); } catch (Exception ex) when (ex is JsonException or NullReferenceException or ArgumentException) { throw new SyncException("STORE_INVALID"); }
+        try { var bytes = File.ReadAllBytes(path); using var document = JsonDocument.Parse(bytes, new() { MaxDepth = 48 }); RejectDuplicates(document.RootElement); return Validate(JsonSerializer.Deserialize<State>(bytes, Json) ?? throw new JsonException()); } catch (Exception ex) when (ex is JsonException or NullReferenceException or ArgumentException) { DiagnosticLog.Caught("host", ex); throw new SyncException("STORE_INVALID"); }
     }
     private static void RejectDuplicates(JsonElement element) { if (element.ValueKind == JsonValueKind.Object) { var keys = new HashSet<string>(StringComparer.Ordinal); foreach (var property in element.EnumerateObject()) { if (!keys.Add(property.Name)) throw new JsonException(); RejectDuplicates(property.Value); } } else if (element.ValueKind == JsonValueKind.Array) foreach (var child in element.EnumerateArray()) RejectDuplicates(child); }
     private State Read()
     {
         if (!File.Exists(file)) { if (File.Exists(file + ".bak")) { var backup = ReadOne(file + ".bak"); Write(backup, createBackup: false); RecoveredFromBackup = true; return backup; } return new() { Scope = Scope }; }
         try { return ReadOne(file); }
-        catch (SyncException original) when (original.Code == "STORE_INVALID" && File.Exists(file + ".bak")) { var backup = ReadOne(file + ".bak"); File.Copy(file, file + ".corrupt-" + Guid.NewGuid().ToString("N")); Write(backup, createBackup: false); RecoveredFromBackup = true; return backup; }
+        catch (SyncException original) when (original.Code == "STORE_INVALID" && File.Exists(file + ".bak")) { DiagnosticLog.Caught("host", original); var backup = ReadOne(file + ".bak"); File.Copy(file, file + ".corrupt-" + Guid.NewGuid().ToString("N")); Write(backup, createBackup: false); RecoveredFromBackup = true; return backup; }
     }
     private void Write(State state, bool createBackup = true)
     {
@@ -74,7 +75,7 @@ public sealed class SyncStore
             {
                 cancellationToken.ThrowIfCancellationRequested(); NoLinks(Path.GetDirectoryName(file)!);
                 FileStream? lease = null; var timer = System.Diagnostics.Stopwatch.StartNew();
-                while (lease is null) { cancellationToken.ThrowIfCancellationRequested(); try { if (File.Exists(file + ".lock")) NoLinks(file + ".lock"); lease = new(file + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); } catch (IOException) { SyncValidation.Require(timer.Elapsed < TimeSpan.FromSeconds(10), "STORE_BUSY"); cancellationToken.WaitHandle.WaitOne(20); } }
+                while (lease is null) { cancellationToken.ThrowIfCancellationRequested(); try { if (File.Exists(file + ".lock")) NoLinks(file + ".lock"); lease = new(file + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); } catch (IOException caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); SyncValidation.Require(timer.Elapsed < TimeSpan.FromSeconds(10), "STORE_BUSY"); cancellationToken.WaitHandle.WaitOne(20); } }
                 using (lease) { var state = Read(); var (result, changed) = body(state); cancellationToken.ThrowIfCancellationRequested(); if (changed) { state.Generation++; Write(state); } return result; }
             }, cancellationToken).ConfigureAwait(false);
         }

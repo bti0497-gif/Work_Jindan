@@ -12,7 +12,18 @@ public sealed partial class FileDocument
     readonly CancellationTokenSource folderLifetime = new(); long folderGeneration; bool folderDisposed;
     void InitializeFolders() { Grid.MultiSelect = true; var existing = NavigationPanel.Controls[0]; existing.Dock = DockStyle.Top; existing.Height = 140; NavigationPanel.Controls.Add(folders); folders.BringToFront(); folders.BeforeSelect += (_, e) => { if (!rebuilding && IsDirty) e.Cancel = true; }; folders.AfterSelect += async (_, e) => { if (rebuilding) return; await RunAsync(() => NavigateFolderAsync(e.Node?.Tag as string ?? "")); }; AddAction("새 로컬 폴더", CreateFolderDialogAsync); AddAction("폴더 이름 변경", RenameFolderDialogAsync); AddAction("빈 폴더 삭제", DeleteFolderDialogAsync); AddAction("상위 폴더", ParentFolderAsync); AddAction("선택 자료 일괄 삭제", TrashDialogAsync); AddAction("선택 자료 이동", MoveDialogAsync); AddAction("선택 자료 ZIP", ExportSelectionZipAsync); AddAction("현재 폴더 ZIP", ExportCurrentFolderZipAsync); InitializeGestures(); }
     protected override IReadOnlyList<WorkRecord> FilterRows(IReadOnlyList<WorkRecord> rows) => rows.Where(r => r.Fields.GetValueOrDefault("folderId", "") == currentFolder).OrderBy(r => r.Fields.GetValueOrDefault("title"), StringComparer.CurrentCultureIgnoreCase).ToArray();
-    public override async Task RefreshAsync(string search = "") { if (Context.ProjectId is not null && !IsDirty) await RefreshFoldersAsync(); await base.RefreshAsync(search); SyncTiles(); }
+    public override async Task RefreshAsync(string search = "") {
+        using var diagnostic = new global::Jindan.Contracts.DiagnosticLog.Operation("files", "document.open", System.Reflection.Assembly.GetExecutingAssembly());
+        try
+        {
+            if (Context.ProjectId is not null && !IsDirty) await RefreshFoldersAsync(); await base.RefreshAsync(search); SyncTiles();
+        }
+        catch (Exception operationError)
+        {
+            diagnostic.Failed(operationError);
+            throw;
+        }
+    }
     public override void SetContext(DocumentContext context) { if (IsDirty) throw new InvalidOperationException("변경 내용을 먼저 저장하세요."); archiveContextGeneration++; backFolders.Clear(); forwardFolders.Clear(); currentFolder = ""; base.SetContext(context); }
     async Task RefreshFoldersAsync() { var project = Context.ProjectId; var generation = ++folderGeneration; var rows = await Services.Data.ListAsync(Services.Actor, new("file-folders", project), folderLifetime.Token); if (IsDisposed || generation != folderGeneration || Context.ProjectId != project) return; rebuilding = true; folders.BeginUpdate(); try { folders.Nodes.Clear(); var top = folders.Nodes.Add("프로젝트 자료"); top.Tag = ""; var nodes = rows.ToDictionary(r => r.Id, r => new TreeNode(r.Fields["title"]) { Tag = r.Id }); foreach (var row in rows) { var parent = row.Fields.GetValueOrDefault("parentId", ""); (nodes.GetValueOrDefault(parent)?.Nodes ?? top.Nodes).Add(nodes[row.Id]); } top.Expand(); folders.SelectedNode = currentFolder.Length == 0 ? top : nodes.GetValueOrDefault(currentFolder) ?? top; currentFolder = folders.SelectedNode.Tag as string ?? ""; } finally { folders.EndUpdate(); rebuilding = false; } }
     protected override void Dispose(bool disposing) { if (disposing && !folderDisposed) { folderDisposed = true; folderGeneration++; folderLifetime.Cancel(); folderLifetime.Dispose(); } base.Dispose(disposing); }

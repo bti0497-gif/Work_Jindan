@@ -1,3 +1,4 @@
+using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -45,7 +46,7 @@ public partial class ProjectWindow : StartupDialog
     {
         try { return project with { LocalFilePath = catalog.FilePathFor(project.Id) }; }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-        { FileNotice.Text = "저장된 파일 경로를 읽을 수 없습니다. 파일 열기로 위치를 확인해 주세요."; return project; }
+        { DiagnosticLog.Caught("host", error); FileNotice.Text = "저장된 파일 경로를 읽을 수 없습니다. 파일 열기로 위치를 확인해 주세요."; return project; }
     }
     async void Refresh(object sender, RoutedEventArgs e) => await Model.RefreshAsync(Lifetime);
     async void Create(object sender, RoutedEventArgs e)
@@ -65,7 +66,7 @@ public partial class ProjectWindow : StartupDialog
             if (IsClosed) return;
             Context.SelectedProject = project; Context.ProjectFile = manifest; Context.Trace("project.selected", "success"); Finish();
         }
-        catch (Exception error) { if (!IsClosed) FileNotice.Text = FileError(error); }
+        catch (Exception error) { DiagnosticLog.Caught("host", error); if (!IsClosed) FileNotice.Text = FileError(error); }
         finally { fileBusy = false; if (!IsClosed) MainBody.IsEnabled = true; }
     }
     void OpenByDoubleClick(object sender, MouseButtonEventArgs e)
@@ -109,6 +110,7 @@ public partial class ProjectWindow : StartupDialog
         }
         catch (Exception error)
         {
+            DiagnosticLog.Caught("host", error);
             if (!IsClosed)
             {
                 FileNotice.Text = FileError(error);
@@ -130,10 +132,10 @@ public partial class ProjectWindow : StartupDialog
             await ProjectFileCodec.SaveAsync(dialog.FileName, document, ct);
             try { catalog.Remember(selected.Id, dialog.FileName, document); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-            { if (!IsClosed) FileNotice.Text = "파일은 저장했지만 목록에 파일 경로를 기록하지 못했습니다."; return; }
+            { DiagnosticLog.Caught("host", error); if (!IsClosed) FileNotice.Text = "파일은 저장했지만 목록에 파일 경로를 기록하지 못했습니다."; return; }
             if (!IsClosed) { Model.RefreshFileLocations(); FileNotice.Text = "프로젝트 파일을 저장하고 목록에 경로를 반영했습니다."; }
         }
-        catch (Exception error) { if (!IsClosed) FileNotice.Text = FileError(error); }
+        catch (Exception error) { DiagnosticLog.Caught("host", error); if (!IsClosed) FileNotice.Text = FileError(error); }
         finally { fileBusy = false; if (!IsClosed) MainBody.IsEnabled = true; }
     }
     static string FileError(Exception error) => error is InvalidDataException or System.Text.Json.JsonException

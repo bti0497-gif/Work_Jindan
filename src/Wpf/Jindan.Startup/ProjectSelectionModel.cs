@@ -1,3 +1,4 @@
+using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
 using System.Collections.ObjectModel;
 using System.Text;
 
@@ -43,7 +44,7 @@ public sealed class ProjectSelectionModel(IStartupServer server, Func<ProjectCho
             if (created) pending = null;
             Notice = created ? "프로젝트가 생성되었습니다. ‘열기’를 눌러 주세요." : rows.Count == 0 ? "프로젝트가 없습니다. 왼쪽에서 새 프로젝트를 만들어 주세요." : "프로젝트를 선택하고 ‘열기’를 눌러 주세요.";
         }
-        catch (Exception error) { Projects.Clear(); Selected = null; Changed(nameof(Count)); Failure(error); }
+        catch (Exception error) { DiagnosticLog.Caught("host", error); Projects.Clear(); Selected = null; Changed(nameof(Count)); Failure(error); }
         finally { IsBusy = false; }
     }
     public async Task CreateAsync(NewProject input, CancellationToken ct)
@@ -64,6 +65,7 @@ public sealed class ProjectSelectionModel(IStartupServer server, Func<ProjectCho
         }
         catch (Exception error)
         {
+            DiagnosticLog.Caught("host", error);
             Failure(error);
             if (!RequiresLogin) Notice += " 생성 결과가 불확실하면 ‘생성 확인 / 재시도’를 누르세요. 같은 요청으로 확인합니다.";
         }
@@ -79,7 +81,7 @@ public sealed class ProjectSelectionModel(IStartupServer server, Func<ProjectCho
             if (Selected is null) Notice = "프로젝트가 삭제되었거나 접근할 수 없습니다. 다른 프로젝트를 선택해 주세요.";
             return Selected;
         }
-        catch (Exception error) { loaded = false; Selected = null; Failure(error); return null; }
+        catch (Exception error) { DiagnosticLog.Caught("host", error); loaded = false; Selected = null; Failure(error); return null; }
         finally { IsBusy = false; }
     }
 }

@@ -47,38 +47,47 @@ public sealed partial class DashboardDocument
                 tile.Image = bitmap; bitmap = null;
             }
             catch (OperationCanceledException) { throw; }
-            catch { if (!tile.IsDisposed && expectedGeneration == generation) { tile.Text = "미리보기 불가\n" + tile.Text; tile.AccessibleDescription = "파일 손상·잠금·지원 형식·접근 권한을 확인하세요. 원본은 변경되지 않습니다."; } }
+            catch (System.Exception caughtFailure) { DiagnosticLog.Caught("dashboard", caughtFailure); if (!tile.IsDisposed && expectedGeneration == generation) { tile.Text = "미리보기 불가\n" + tile.Text; tile.AccessibleDescription = "파일 손상·잠금·지원 형식·접근 권한을 확인하세요. 원본은 변경되지 않습니다."; } }
             finally { bitmap?.Dispose(); }
         }
     }
 
     public async Task OpenGalleryItemAsync(GalleryItem item)
     {
-        if (IsDisposed || Disposing) return;
-        var context = Context; var expectedGeneration = generation; var ct = pending.Token;
-        Bitmap? image = null;
+        using var diagnostic = new global::Jindan.Contracts.DiagnosticLog.Operation("dashboard", "document.open", System.Reflection.Assembly.GetExecutingAssembly());
         try
         {
-            var asset = await GalleryItems.ReauthorizeAsync(services, item, ct);
-            if (context != Context || expectedGeneration != generation || ct.IsCancellationRequested || IsDisposed) return;
-            if (item.IsCad)
+            if (IsDisposed || Disposing) return;
+            var context = Context; var expectedGeneration = generation; var ct = pending.Token;
+            Bitmap? image = null;
+            try
             {
-                if (!services.TryOpenDocument("files", item.Record.ProjectId, asset.StoredPath)) galleryStatus.Text = "파일 관리 모듈을 확인하세요.";
-                else galleryStatus.Text = "선택 도면 「" + asset.OriginalName + "」의 원본 보존 미리보기를 엽니다.";
-                return;
+                var asset = await GalleryItems.ReauthorizeAsync(services, item, ct);
+                if (context != Context || expectedGeneration != generation || ct.IsCancellationRequested || IsDisposed) return;
+                if (item.IsCad)
+                {
+                    if (!services.TryOpenDocument("files", item.Record.ProjectId, asset.StoredPath)) galleryStatus.Text = "파일 관리 모듈을 확인하세요.";
+                    else galleryStatus.Text = "선택 도면 「" + asset.OriginalName + "」의 원본 보존 미리보기를 엽니다.";
+                    return;
+                }
+                image = await Task.Run(() => GalleryItems.Decode(asset, 1200, ct), ct);
+                if (context != Context || expectedGeneration != generation || ct.IsCancellationRequested || IsDisposed) return;
+                var preview = new Form() { Text = asset.OriginalName + " · 원본 보존 미리보기", Width = 1000, Height = 760, Name = "DashboardAssetPreview", StartPosition = FormStartPosition.CenterParent };
+                var picture = new PictureBox() { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, Image = image, BackColor = Color.FromArgb(235, 238, 243) }; image = null;
+                preview.Controls.Add(picture);
+                galleryPreviews.Add(preview);
+                preview.FormClosed += (_, _) => { galleryPreviews.Remove(preview); var displayed = picture.Image; picture.Image = null; displayed?.Dispose(); };
+                preview.Show(this);
             }
-            image = await Task.Run(() => GalleryItems.Decode(asset, 1200, ct), ct);
-            if (context != Context || expectedGeneration != generation || ct.IsCancellationRequested || IsDisposed) return;
-            var preview = new Form() { Text = asset.OriginalName + " · 원본 보존 미리보기", Width = 1000, Height = 760, Name = "DashboardAssetPreview", StartPosition = FormStartPosition.CenterParent };
-            var picture = new PictureBox() { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, Image = image, BackColor = Color.FromArgb(235, 238, 243) }; image = null;
-            preview.Controls.Add(picture);
-            galleryPreviews.Add(preview);
-            preview.FormClosed += (_, _) => { galleryPreviews.Remove(preview); var displayed = picture.Image; picture.Image = null; displayed?.Dispose(); };
-            preview.Show(this);
+            catch (OperationCanceledException caughtFailure) { DiagnosticLog.Caught("dashboard", caughtFailure); }
+            catch (System.Exception caughtFailure) { DiagnosticLog.Caught("dashboard", caughtFailure); if (!IsDisposed && context == Context && expectedGeneration == generation) galleryStatus.Text = "미리보기를 열 수 없습니다. 새로고침 후 접근 권한·파일·형식을 확인하세요."; }
+            finally { image?.Dispose(); }
         }
-        catch (OperationCanceledException) { }
-        catch { if (!IsDisposed && context == Context && expectedGeneration == generation) galleryStatus.Text = "미리보기를 열 수 없습니다. 새로고침 후 접근 권한·파일·형식을 확인하세요."; }
-        finally { image?.Dispose(); }
+        catch (Exception operationError)
+        {
+            diagnostic.Failed(operationError);
+            throw;
+        }
     }
 
     private void CloseGalleryPreviews() { foreach (var preview in galleryPreviews.ToArray()) { preview.Close(); preview.Dispose(); } galleryPreviews.Clear(); }

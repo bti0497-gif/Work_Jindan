@@ -1,3 +1,4 @@
+using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
 using System.Windows;
 using Jindan.Startup;
 using Jindan.Fluent.Shared;
@@ -38,6 +39,7 @@ public partial class LoginWindow : StartupDialog
         }
         catch (Exception error)
         {
+            DiagnosticLog.Caught("host", error);
             Context.Trace("login.submit", "failure");
             if (!IsClosed) ShowNotice(StartupMessages.RequiresLogin(error) || error.Message == "CLOUD_REQUEST_REJECTED" ? "아이디·비밀번호 또는 계정의 활성 상태를 확인해 주세요." : StartupMessages.For(error));
         }

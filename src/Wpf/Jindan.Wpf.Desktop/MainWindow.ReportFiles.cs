@@ -1,3 +1,4 @@
+using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
 using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
@@ -33,11 +34,11 @@ public partial class MainWindow
             MessageBox.Show(this, "프로젝트 완료본을 받을 폴더를 지정했습니다.", "파일관리");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        { MessageBox.Show(this, "프로젝트 폴더 설정을 저장할 수 없습니다.", "파일관리"); }
+        { DiagnosticLog.Caught("host", ex); MessageBox.Show(this, "프로젝트 폴더 설정을 저장할 수 없습니다.", "파일관리"); }
         finally
         {
             try { File.Delete(temp); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { DiagnosticLog.Caught("host", ex); }
         }
     }
 
@@ -53,7 +54,7 @@ public partial class MainWindow
             else MessageBox.Show(this, "먼저 이 프로젝트의 보고서 저장 폴더를 지정하세요.", "파일관리");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
-        { MessageBox.Show(this, "보고서 저장 폴더를 열지 못했습니다.", "파일관리"); }
+        { DiagnosticLog.Caught("host", ex); MessageBox.Show(this, "보고서 저장 폴더를 열지 못했습니다.", "파일관리"); }
     }
 
     private Task<StudioHost> StartReportWithFilesAsync(string runtime, string entry, StudioContext session, Func<bool> authorized, CancellationToken ct)

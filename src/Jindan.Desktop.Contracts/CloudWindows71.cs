@@ -1,3 +1,4 @@
+using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
 using System.Net;
 using System.Text.RegularExpressions;
 using Jindan.Contracts.Cloud;
@@ -21,8 +22,8 @@ public class CloudWindow71 : Form
     {
         foreach (var button in actions) button.Enabled = false; Notice.Text = "서버에 요청 중입니다…";
         try { await action(); if (!IsDisposed) Notice.Text = "완료 · 서버 자료를 조회했습니다. 로컬 자료와 서버 원본은 변경하지 않았습니다."; }
-        catch (OperationCanceledException) { if (!IsDisposed) Notice.Text = "요청을 취소했습니다."; }
-        catch (Exception error) { if (!IsDisposed) Notice.Text = error is CloudConnectionException ? "연결 설정·로그인·접근 권한을 확인하세요. 상태: " + error.Message : "요청을 완료하지 못했습니다. 연결과 입력 내용을 확인하세요."; }
+        catch (OperationCanceledException caughtFailure) { DiagnosticLog.Caught("cloud", caughtFailure); if (!IsDisposed) Notice.Text = "요청을 취소했습니다."; }
+        catch (Exception error) { DiagnosticLog.Caught("cloud", error); if (!IsDisposed) Notice.Text = error is CloudConnectionException ? "연결 설정·로그인·접근 권한을 확인하세요. 상태: " + error.Message : "요청을 완료하지 못했습니다. 연결과 입력 내용을 확인하세요."; }
         finally { if (!IsDisposed) foreach (var button in actions) button.Enabled = true; }
     }
     protected override void OnFormClosing(FormClosingEventArgs e) { Lifetime.Cancel(); base.OnFormClosing(e); }
@@ -62,7 +63,7 @@ public sealed class CloudDriveWindow71 : CloudWindow71
         Action("연결 설정", bar, () => { using var view = new CloudConnectionsWindow71(Cloud); view.ShowDialog(this); history.Clear(); folder = null; list.Items.Clear(); return Task.CompletedTask; });
         Action("새로고침", bar, Reload);
         Action("상위 폴더", bar, async () => { if (history.Count > 0) { folder = history.Pop(); await Reload(); } });
-        Action("폴더 열기", bar, async () => { if (Selected() is { IsFolder: true } entry) { var previous = folder; folder = entry.Id; try { await Reload(); history.Push(previous); } catch { folder = previous; throw; } } });
+        Action("폴더 열기", bar, async () => { if (Selected() is { IsFolder: true } entry) { var previous = folder; folder = entry.Id; try { await Reload(); history.Push(previous); } catch (System.Exception caughtFailure) { DiagnosticLog.Caught("cloud", caughtFailure); folder = previous; throw; } } });
         Action("선택 파일 내려받기", bar, Download);
     }
     DriveEntry? Selected() => list.SelectedItems.Count == 1 ? list.SelectedItems[0].Tag as DriveEntry : null;

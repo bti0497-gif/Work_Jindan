@@ -70,7 +70,7 @@ public sealed partial class LocalWorkspace
             if (ignored > 0) warnings.Add($"Ignored {ignored} non-work top-level section(s); no identity/security values were copied."); var deletedCount = data.Records.Count(r => r.Deleted); if (deletedCount > 0) warnings.Add($"Preserved {deletedCount} historical deleted record(s); they are not revived as active work.");
         }
         catch (WorkspaceException) { throw; }
-        catch (Exception error) when (error is JsonException or InvalidOperationException or DecoderFallbackException) { throw new WorkspaceException("LEGACY_FORMAT", "The legacy JSON does not match the documented bounded table format."); }
+        catch (Exception error) when (error is JsonException or InvalidOperationException or DecoderFallbackException) { DiagnosticLog.Caught("host", error); throw new WorkspaceException("LEGACY_FORMAT", "The legacy JSON does not match the documented bounded table format."); }
         var previewRoot = Path.Combine(_root, "previews"); Directory.CreateDirectory(previewRoot); CheckNoLinks(previewRoot); var directory = Path.Combine(previewRoot, Guid.NewGuid().ToString("N")); Directory.CreateDirectory(directory); var canonical = Path.Combine(directory, "legacy-work-import.zip"); var temporary = canonical + ".tmp";
         try
         {
