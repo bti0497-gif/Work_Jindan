@@ -37,6 +37,27 @@ public static class DiagnosticLog
     private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
     [DllImport("user32.dll")]
     private static extern uint GetDpiForSystem();
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static Version? InstalledWebViewVersion()
+    {
+        // Evergreen registers its product version even if the editor has not been opened yet.
+        const string product = @"SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
+        foreach (var hive in new[] { Microsoft.Win32.RegistryHive.CurrentUser, Microsoft.Win32.RegistryHive.LocalMachine })
+        {
+            try
+            {
+                using var root = Microsoft.Win32.RegistryKey.OpenBaseKey(hive, Microsoft.Win32.RegistryView.Registry32);
+                using var registration = root.OpenSubKey(product);
+                if (Version.TryParse(registration?.GetValue("pv") as string, out var version) && version.Major > 0)
+                    return version;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                Caught("runtime", error);
+            }
+        }
+        return null;
+    }
     private static void ModuleLoaded(Assembly a)
     {
         var name=a.GetName().Name;
@@ -57,7 +78,7 @@ public static class DiagnosticLog
             foreach(var a in AppDomain.CurrentDomain.GetAssemblies())ModuleLoaded(a);
             var mem=new MemoryStatus{Length=(uint)Marshal.SizeOf<MemoryStatus>()};
             if(OperatingSystem.IsWindows())GlobalMemoryStatusEx(ref mem);
-            Write("runtime","environment","info",ctx:new(){["windows"]=Environment.OSVersion.Version,["dotnet"]=Environment.Version,
+            Write("runtime","environment","info",ctx:new(){["webview"]=OperatingSystem.IsWindows() ? InstalledWebViewVersion() : null,["windows"]=Environment.OSVersion.Version,["dotnet"]=Environment.Version,
                 ["dpi"]=OperatingSystem.IsWindowsVersionAtLeast(10,0,14393)?(int)GetDpiForSystem():96,["totalMemoryBytes"]=(long)mem.Total,["availableBytes"]=(long)mem.Available,["memoryBytes"]=Environment.WorkingSet,
                 ["install"]=AppContext.BaseDirectory.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)?"installed":"development"});
         }
