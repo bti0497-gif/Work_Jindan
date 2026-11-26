@@ -103,11 +103,12 @@ public static class DiagnosticLog
                     return new {method=m?.DeclaringType?.Name+"."+m?.Name,line=f.GetFileLineNumber()};
                 }).ToArray();
                 var err=error==null?null:new {type=error.GetType().Name,hresult=error.HResult,site};
+                IOException? retentionError = null;
                 var date=DateOnly.FromDateTime(now.Date);
                 if(stream==null||day!=date||stream.Length>=2*1024*1024)
                 {
                     stream?.Dispose();stream=null;day=date;directory??=DirectoryPath;Directory.CreateDirectory(directory);
-                    Prune(directory,now);
+                    retentionError = Prune(directory, now);
                     stream=new FileStream(Path.Combine(directory,$"{now:yyyy-MM-dd}_{App}_{RunId:N}_{Guid.NewGuid():N}.jsonl"),FileMode.CreateNew,FileAccess.Write,FileShare.Read);
                     Repeats.Clear();
                 }
@@ -125,6 +126,8 @@ public static class DiagnosticLog
                     flow=(phase=="failure"||name is "process.exit" or "app.exit")&&repeat==1?Recent.ToArray():null};
                 var bytes=JsonSerializer.SerializeToUtf8Bytes(row);stream.Write(bytes);stream.WriteByte(10);stream.Flush();
                 if(Recent.Count==200)Recent.Dequeue();Recent.Enqueue(entry);
+                if (retentionError != null)
+                    Write("runtime", "exception", "failure", "IO_FAILURE", retentionError);
             }
             catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
             {Trace.TraceWarning("Diagnostic storage unavailable ({0})",ex.HResult);}
@@ -169,8 +172,9 @@ public static class DiagnosticLog
             (flow.ValueKind==JsonValueKind.Null||flow.GetArrayLength()<=200 && flow.EnumerateArray().All(e=>Keys(e,"time seq module event phase code ctx")&&Event(e)));
     }
 
-    private static void Prune(string folder,DateTimeOffset now)
+    private static IOException? Prune(string folder,DateTimeOffset now)
     {
+        IOException? firstError = null;
         var files=new DirectoryInfo(folder).EnumerateFiles("????-??-??_*_*.jsonl")
             .Where(f=>System.Text.RegularExpressions.Regex.IsMatch(f.Name,@"^\d{4}-\d{2}-\d{2}_(host|studio)_[0-9a-f]{32}_[0-9a-f]{32}\.jsonl$"))
             .OrderBy(f=>f.LastWriteTimeUtc).ToArray();
@@ -178,8 +182,9 @@ public static class DiagnosticLog
         foreach(var f in files){
             if(now.UtcDateTime-f.LastWriteTimeUtc<=TimeSpan.FromDays(30)&&total<50L*1024*1024-2*1024*1024)break;
             try{long length=f.Length;f.Delete();total-=length;}
-            catch(IOException){/* a live writer holds this segment */}
+            catch(IOException ex) { firstError ??= ex; }
         }
+        return firstError;
     }
     public sealed class Operation : IDisposable
     {

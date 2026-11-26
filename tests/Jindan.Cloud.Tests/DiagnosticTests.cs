@@ -51,6 +51,20 @@ internal static class DiagnosticTests
         await DiagnosticDriveUploader.RunAsync(Path.Combine(folder, "installation-without-config"), offlineSpool, default);
         check(Guid.TryParseExact(File.ReadAllText(Path.Combine(offlineSpool, "installation-id")), "N", out _),
             "first launch without service credentials creates an anonymous ID and remains offline");
+        var retention = Directory.CreateDirectory(Path.Combine(folder, "retention")).FullName;
+        var activeFile = Path.Combine(retention, $"2000-01-01_host_{Guid.NewGuid():N}_{Guid.NewGuid():N}.jsonl");
+        File.WriteAllText(activeFile, "");
+        File.SetLastWriteTimeUtc(activeFile, DateTime.UtcNow.AddDays(-31));
+        using (File.Open(activeFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            DiagnosticLog.Start(localDirectory: retention);
+            DiagnosticLog.Close();
+        }
+        var currentFile = Directory.EnumerateFiles(retention, "*.jsonl").Single(p => p != activeFile);
+        var rows = File.ReadLines(currentFile).Select(line => JsonSerializer.Deserialize<JsonElement>(line)).ToArray();
+        check(rows[0].GetProperty("event").GetString() == "app.start" && rows.Any(r =>
+            r.GetProperty("code").GetString() == "IO_FAILURE" && r.GetProperty("error").GetProperty("hresult").GetInt32() == unchecked((int)0x80070020)),
+            "locked old segment survives rotation and its sharing violation is recorded in the new segment");
         DiagnosticLog.Start(localDirectory:Path.Combine(folder,"test-session"));
     }
     private sealed class Fake(string root):IDiagnosticUploader
