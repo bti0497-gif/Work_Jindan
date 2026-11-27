@@ -5,31 +5,44 @@
 ## 배포자 준비
 
 1. 두 저장소의 승인된 소스를 준비한다. 오프라인 전체 흐름 시험에는 Python cryptography도 설치한다. 빌드 PC에는 저장소가 정한 .NET SDK 10.0.403, Windows x64용 Node와 npm(검증 버전 22.12.0), Python 3.11 이상, PowerShell, NSIS가 필요하다. 워커의 Node 실행 파일 옆에는 해당 Node의 LICENSE가 있어야 한다. 빌드 도구는 필요한 스튜디오 의존성을 잠금 파일로 설치하고 독립 편집기 시험의 합성 HWPX를 임시 폴더에 생성한다.
-2. 전용 공유 드라이브에 진단앱로그와 진단앱업데이트 두 루트를 준비한다. 팀원에게 공급할 서비스 계정에는 로그 루트의 파일·하위 폴더 생성 권한과 업데이트 루트의 읽기 권한을 준다. 배포자만 업데이트 루트에 쓴다. 팀원의 기존 계정 연결은 독립적으로 사용한다.
-3. 이 노트북의 저장소·동기화 폴더 밖에 배포자만 읽을 수 있는 키 보관 디렉터리를 마련한다. 다음 명령은 사용자가 한 번 실행한다. 먼저 도구를 Release로 빌드한다. make-key는 기존 파일을 덮어쓰지 않는다. 개인 키 분실 또는 유출 시 새 공개 키를 포함한 설치본을 별도 신뢰 경로로 공급해야 한다.
-4. Python 도구로 설치본을 만든다. 설정 파일과 개인 키는 설치 이미지에 들어가지 않는다. 승인된 설치 파일의 SHA-256을 별도 사내 채널로 전달한다. 패치 서명과 Windows 실행 파일에 대한 Authenticode 서명은 별개다.
+2. 배포 노트북의 사용자 전용 비밀 폴더에서 아래 순서로 진행한다. 개인 서명 키와 운영 설정은 동기화 폴더 밖에서 담당 사용자와 관리자만 읽을 수 있게 둔다.
 
 ~~~powershell
+# 본앱 저장소에서 실행
+$sec = Join-Path $env:USERPROFILE JindanSecrets
+$cfg = Join-Path $sec diagnostic-drive.json
+$client = (Get-Item "$sec\client_secret_*.json").FullName  # 진단앱 전용 데스크톱 클라이언트 1개
+# 1. 배포자 서명 키 생성 (최초 1회)
 ./tools/dotnet.ps1 build src/Jindan.Update.Tool -c Release
-./tools/dotnet.ps1 src/Jindan.Update.Tool/bin/Release/net10.0/Jindan.Update.Tool.dll make-key C:\배포키\publisher-private.pem C:\배포키\publisher.pem
-python tools/release.py installer --public C:\배포키\publisher.pem --out F:\배포작업\v1
+./tools/dotnet.ps1 src/Jindan.Update.Tool/bin/Release/net10.0/Jindan.Update.Tool.dll make-key "$sec\publisher-private.pem" "$sec\publisher.pem"
+# 2. 브라우저에서 운영 계정 동의, 로그 및 업데이트 폴더 생성
+python tools/release.py drive-setup --client-json "$client" --drive-config "$cfg"
+# 3. 드라이브 웹에서 생성된 두 폴더 자체를 내 드라이브의 Work_Jindan 아래로 이동
+# 4. 두 폴더를 ID로 읽어 확인
+python tools/release.py drive-check --drive-config "$cfg"
+# 5. 운영 설치 파일 생성 및 SHA-256 확인
+python tools/release.py installer --drive-config "$cfg" --public "$sec\publisher.pem" --out F:\배포작업\v1
 Get-FileHash F:\배포작업\v1\Jindan-Setup.exe
+# 6. 설치 후 대상 PC에서 안전하게 전달받은 설정 한 개를 설치 루트에 공급
+Copy-Item -LiteralPath "$cfg" -Destination "$env:LOCALAPPDATA\Programs\Deojon.Jindan\config\diagnostic-drive.json"
 ~~~
+
+계정을 바꾸려면 새 계정으로 준비한 운영 설정을 교체하고 앱을 다시 시작한다. 배포자 서명 키는 별도로 유지한다. 설치 파일의 SHA-256은 별도 사내 채널에서 대조한다.
 
 ## 팀원 PC
 
 - Windows x64와 x64 .NET 10 Desktop Runtime, WebView2 Evergreen이 필요하다. 설치기가 확인한 런타임이 없으면 해당 다운로드 페이지를 안내한다. 설치 후 첫 설치 파일을 다시 실행한다. [.NET Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) · [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)
 - 설치는 현재 사용자 권한으로 %LOCALAPPDATA%\Programs\Deojon.Jindan에 진행한다. 스튜디오는 본앱의 로그인과 프로젝트 선택을 거쳐 열린다.
 - 실행 이미지에 WPF 호스트 및 DLL, WebView2 관리 DLL과 로더, 스튜디오, 고정 npm 의존성, RHWP WASM, Node 실행 파일·라이선스, 한국어 Tesseract 데이터와 서드파티 고지를 넣는다. Windows OCR을 쓰는 경로는 Windows의 한국어 OCR 언어 기능이 필요하다. OCR 확인이 필요한 PC에서 언어 기능을 확인한다. 시스템 글꼴은 해당 PC의 설치 상태를 사용한다.
-- 운영자가 설치 폴더의 config에 diagnostic-drive.json과 update-folder.id를 별도로 공급한다. update-folder.id는 진단앱업데이트 루트의 Drive ID 한 줄이다. diagnostic-drive.json은 설치본과 업데이트 패키지 바깥에 둔다. 자동 전송과 업데이트 조회는 각각 설정이 갖춰진 때부터 동작한다. [진단 설정 형식](diagnostic-transfer.md)
+- OAuth 운영 설정 한 개에 두 폴더 ID가 들어 있다. 기존 서비스 계정 설정에서는 update-folder.id도 계속 읽는다. [진단 설정 형식](diagnostic-transfer.md)
 - 제거기는 이 앱의 설치 파일과 이 설치에 공급한 설정을 삭제한다. %LOCALAPPDATA%\Deojon\Jindan과 %LOCALAPPDATA%\ReportStudio의 작업 이력·사용자 자료는 보존한다.
 
 ## 다음 패치 게시
 
-Google Drive 데스크톱에서 배포자의 쓰기 권한으로 마운트한 진단앱업데이트 폴더를 지정한다. 사용자 PC는 서비스 계정의 읽기 전용 OAuth 범위로 조회한다. 게시 PC에서 새 서비스 계정 자격증명을 배포 도구로 넘길 필요는 없다. 마운트의 동기화가 끝나야 다른 PC가 새 파일을 읽을 수 있다.
+운영 설정을 지정하면 같은 OAuth 클라이언트로 Drive API에 게시한다. ZIP의 원격 SHA-256·크기를 확인하고 마지막에 서명된 목록을 갱신한다. Drive 웹이나 데스크톱에서 수동 업로드한 파일은 이 클라이언트의 접근 대상에 포함되지 않을 수 있다.
 
 ~~~powershell
-python tools/release.py patch --previous F:\배포작업\v1\release-state.json --public C:\배포키\publisher.pem --private C:\배포키\publisher-private.pem --out F:\배포작업\v2 --publish-directory "G:\공유 드라이브\기술진단\진단앱업데이트"
+python tools/release.py patch --drive-config "$cfg" --previous F:\배포작업\v1\release-state.json --public "$sec\publisher.pem" --private "$sec\publisher-private.pem" --out F:\배포작업\v2
 ~~~
 
 각 작업은 새 출력 디렉터리를 사용한다. 배포 도구는 시험을 실행하고 직전 버전 설정으로 빌드해 실제 배포 파일을 대조한다. 바뀐 단위의 네 번째 버전 숫자를 올려 다시 빌드한다. 참조 변경으로 다른 단위의 실제 파일도 달라지면 그 단위까지 계산한다. 어셈블리와 module.json의 버전 일치를 처음 설치와 패치 생성 때 검증한다. Git 커밋 번호는 자동 버전 번호로 사용하지 않는다.

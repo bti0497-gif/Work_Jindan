@@ -1,22 +1,30 @@
-# 진단 로그 운영
+# 진단 로그와 업데이트 드라이브
 
-본앱과 스튜디오는 사용자별 `%LOCALAPPDATA%\Deojon\Jindan\diagnostics`에 씁니다. 각 프로세스가 쓰는 동안에는 파일을 전송하거나 묶지 않습니다. 로그가 없거나 전송 설정이 없으면 로컬 작업을 계속합니다. 개발용 분석 명령은 `python tools/analyze-diagnostics.py 묶음.zip --out 결과.json`입니다.
+운영자의 내 드라이브를 사용할 때는 전용 데스크톱 OAuth 클라이언트로 `drive.file` 하나에 동의한다. Google은 서비스 계정에 파일 소유권과 저장 용량이 없으므로 공유 드라이브를 사용하거나 사람을 대신한 OAuth 인증을 사용하도록 안내한다. [Google의 storageQuotaExceeded 설명](https://developers.google.com/workspace/drive/api/guides/handle-errors#storageQuotaExceeded)
 
-## 서비스 계정 설정
+## 내 드라이브 설정
 
-운영자가 설치 후 **설치 루트**의 `%LOCALAPPDATA%\Programs\Deojon.Jindan\config\diagnostic-drive.json`을 공급합니다. 같은 폴더의 `update-folder.id`에는 업데이트 루트의 Drive ID 한 줄을 저장합니다. 본앱과 업데이트 실행기가 이 위치를 함께 사용합니다. 개발 빌드에서는 본앱 실행 파일 옆의 `config`를 사용합니다. 설정과 개인 키는 소스 관리와 설치 산출물에서 제외하고 대상 PC에서 앱을 이용하는 사용자와 관리자에게만 읽기를 허용합니다. `diagnosticFolderId`는 이름이 진단앱로그인 전용 공유 드라이브 폴더의 ID입니다. 서비스 계정에는 로그 루트에서 파일과 연·월 하위 폴더를 만드는 권한을 주고, 업데이트 루트에는 읽기 권한을 줍니다. 팀원 계정에 부여된 권한과 기존 읽기 연결은 독립적으로 유지됩니다.
+배포 PC에서 `drive-setup`을 실행하면 PKCE 및 무작위 상태값을 사용한 브라우저 동의를 거쳐, 앱이 진단앱로그와 진단앱업데이트 폴더를 만든다. 운영자가 웹에서 **두 폴더 자체를** Work_Jindan 아래로 옮긴 뒤 `drive-check`로 두 ID의 메타데이터를 읽는다. 같은 사용자가 같은 클라이언트에 준 권한으로 배포 도구가 생성한 파일은 다른 PC의 앱에서도 파일 ID로 접근할 수 있다. 파일을 옮겨도 ID는 유지된다. 부모인 Work_Jindan의 내용 전체를 조회할 필요가 없다. [Drive 파일별 범위](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) · [Drive 파일과 ID](https://developers.google.com/workspace/drive/api/guides/about-files)
 
-```json
+설정의 기본 저장 위치는 배포 PC의 사용자 프로필 아래 JindanSecrets 폴더다. 팀원 PC에는 아래 형식의 파일 한 개를 설치 루트의 `config/diagnostic-drive.json`으로 공급한다. 설정은 설치 이미지와 패치에 포함되지 않는다.
+
+~~~json
 {
-  "diagnosticFolderId": "<진단앱로그 폴더 ID>",
-  "serviceAccount": {
-    "type": "service_account",
-    "client_email": "<진단앱 전용 서비스 계정>",
-    "private_key": "<그 계정에서 발급한 PEM>"
-  }
+  "authMode": "oauth",
+  "clientId": "<데스크톱 클라이언트 ID>",
+  "clientSecret": "<데스크톱 클라이언트 비밀>",
+  "refreshToken": "<운영 계정의 오프라인 토큰>",
+  "diagnosticFolderId": "<로그 폴더 ID>",
+  "updateFolderId": "<업데이트 폴더 ID>"
 }
-```
+~~~
 
-운영자는 전용 루트만 준비합니다. 전송기가 연도와 월 폴더를 조회하고 없으면 해당 루트 아래에 만듭니다. 수집기에 지정한 루트 아래에서 `진단앱로그/YYYY/MM`을 볼 수 있어야 합니다. 본앱은 실행 후와 30분 간격으로 닫힌 로그를 확인합니다. 성공한 조각에는 로컬 전송 표시가 남습니다. 여러 실행 조각의 날짜가 같으면 Drive에 같은 이름의 서로 다른 파일이 생길 수 있습니다. 재시도에는 바이트 SHA-256을 쓰고 수집기는 내용 해시와 줄 번호로 중복을 막습니다. 파일 이름에 들어가는 32자리 설치 ID는 로컬 무작위 값입니다.
+접근 권한은 계정과 앱이 허용받은 파일에 묶인다. 같은 토큰을 공급받은 PC는 해당 파일에 쓸 수도 있다. 팀원 앱의 업데이트 기능은 조회와 다운로드만 수행하며, 적용할 때 별도의 배포자 공개 키로 서명을 검증한다. 서비스 계정 키·서명 개인 키·다른 앱의 클라이언트 파일은 팀원용 OAuth 설정에 포함되지 않는다. 설정을 교체한 뒤 앱을 다시 시작하면 새 계정과 폴더를 사용한다. [운영 명령 순서](first-deployment.md)
 
-설정 메뉴의 **진단 로그 묶음 만들기**에서 파일 이름·크기를 검토한 뒤 ZIP을 저장할 수 있습니다. 두 전송 경로 모두 같은 형식 검사를 거칩니다.
+## 공유 드라이브에서 서비스 계정 사용
+
+기존 공유 드라이브에서는 `authMode`를 `serviceAccount`로 지정하고 `diagnosticFolderId`, `updateFolderId`, `serviceAccount` 객체(type, client_email, private_key)를 공급한다. 기존 설정에서 방식 구분자가 없어도 serviceAccount 객체를 인식한다. 기존 설치의 별도 `config/update-folder.id`는 서비스 계정 설정에 업데이트 ID가 없을 때 읽는다. 서비스 계정의 권한은 로그 루트에서 생성·쓰기, 업데이트 루트에서 읽기로 제한한다. 공유 드라이브 서비스 계정 경로의 기존 JWT 범위와 사람 계정의 drive.file 동의는 별도로 처리한다.
+
+## 전송과 재시도
+
+본앱과 스튜디오는 사용자별 `%LOCALAPPDATA%\Deojon\Jindan\diagnostics`에 기록한다. 앱은 시작 때와 30분마다 닫힌 로그를 찾아 전송하고 연·월 폴더를 자동 생성한다. 전송 성공 후에만 영수증을 쓴다. 토큰 갱신 거부, 폴더 권한 오류 또는 오프라인이면 파일을 로컬에 남기고 다음 주기에 재시도한다. 같은 날 생긴 여러 조각은 해시로 구분한다. 분석에는 `python tools/analyze-diagnostics.py 묶음.zip --out 결과.json`을 사용한다. 설정 메뉴의 **진단 로그 묶음 만들기**에서 파일 목록과 크기를 확인한 뒤 ZIP을 만들 수도 있다.

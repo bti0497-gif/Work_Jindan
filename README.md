@@ -1,6 +1,6 @@
 # Jindan modular workbench — ROADMAP66
 
-사내 WPF 진단앱의 설치본 생성, 서비스 계정 설정 및 모듈 패치 게시 방법은 [첫 배포 운영 절차](docs/first-deployment.md)에 있습니다.
+사내 WPF 진단앱의 설치본 생성, 전용 OAuth 설정 및 모듈 패치 게시 방법은 [첫 배포 운영 절차](docs/first-deployment.md)에 있습니다.
 
 Report Studio is developed in the separate private repository
 [bti0497-gif/ReportStudio](https://github.com/bti0497-gif/ReportStudio), locally
