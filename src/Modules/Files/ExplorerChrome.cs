@@ -46,8 +46,8 @@ public sealed partial class ProjectExplorer
         address.KeyDown+=async(_,e)=>{if(e.Key==I.Key.Escape){list.Focus();e.Handled=true;}if(e.Key==I.Key.Enter){e.Handled=true;await Safe(NavigateAddress);}};
         var bar=new W.WrapPanel{Margin=new(0,2,0,6)};Add(bar,1,0,5);
         Tool(bar,"새 폴더","\uE8F4",NewFolder,true);
-        Tool(bar,"잘라내기","\uE8C6",()=>Done(()=>Remember(true)));Tool(bar,"복사","\uE8C8",()=>Done(()=>Remember(false)));Tool(bar,"붙여넣기","\uE77F",Paste);
-        Tool(bar,"이름 바꾸기","\uE8AC",()=>Done(BeginRename));Tool(bar,"삭제","\uE74D",Trash);
+        Tool(bar,"잘라내기","\uE8C6",()=>Done(()=>Remember(true)),true);Tool(bar,"복사","\uE8C8",()=>Done(()=>Remember(false)),true);Tool(bar,"붙여넣기","\uE77F",Paste,true);
+        Tool(bar,"이름 바꾸기","\uE8AC",()=>Done(BeginRename),true);Tool(bar,"삭제","\uE74D",Trash,true);
         void DropMenu(string title,string glyph,Func<W.ContextMenu> make){
             Tool(bar,title,glyph,()=>Done(()=>{var m=make();m.PlacementTarget=commands[title];m.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;m.IsOpen=true;}),true);
         }
@@ -58,13 +58,14 @@ public sealed partial class ProjectExplorer
             if(await ConnectAsync(workspace,Owner,lifetime.Token)){connection.Visibility=SW.Visibility.Collapsed;if(!root.IsSelected)Select(root);else await LoadFolder(root,true);}},true);
         var foot=new W.DockPanel{Margin=new(2,4,2,0)};
         var right=new W.StackPanel{Orientation=W.Orientation.Horizontal};right.Children.Add(transfer);
+        if(workspace.WorkCacheDirectory!=null)Tool(right,"작업 캐시 관리","\uEEDA",ManageCache,true);
         cancelTransfer=Tool(right,"전송 취소","\uE711",()=>Done(()=>activeTransfer?.Cancel()));cancelTransfer.Visibility=SW.Visibility.Collapsed;
         Tool(right,"자세히","\uE8FD",()=>Done(()=>SetView("자세히")));Tool(right,"큰 아이콘","\uE8A9",()=>Done(()=>SetView("큰 아이콘")));
         W.DockPanel.SetDock(right,W.Dock.Right);foot.Children.Add(right);W.DockPanel.SetDock(counts,W.Dock.Left);foot.Children.Add(counts);foot.Children.Add(notice);Add(foot,3,0,5);
         return connect;
     }
     static W.ContextMenu Choices(IEnumerable<(string title,System.Action action)> items){var menu=new W.ContextMenu();foreach(var (title,act) in items){var item=new W.MenuItem{Header=title};item.Click+=(_,_)=>act();menu.Items.Add(item);}return menu;}
-    W.ContextMenu MoreMenu()=>Choices(new (string,System.Action)[]{("휴지통",async()=>await Safe(OpenTrash)),("작업 캐시 관리",async()=>await Safe(ManageCache)),("동기화",async()=>await Safe(Refresh)),("파일 올리기",async()=>await Safe(PickUpload)),("다운로드",async()=>await Safe(PickDownload)),("웹에서 열기",async()=>await Safe(WebOpen))});
+    W.ContextMenu MoreMenu()=>Choices(new (string,System.Action)[]{("휴지통",async()=>await Safe(OpenTrash)),("동기화",async()=>await Safe(Refresh)),("파일 올리기",async()=>await Safe(PickUpload)),("다운로드",async()=>await Safe(PickDownload)),("웹에서 열기",async()=>await Safe(WebOpen))});
     Stack<W.TreeViewItem> PathNodes(){var nodes=new Stack<W.TreeViewItem>();for(var n=current;n!=null;n=n.Parent as W.TreeViewItem)nodes.Push(n);return nodes;}
     async Task NavigateAddress(){
         var parts=address.Text.Replace('/','\\').Split('\\',StringSplitOptions.RemoveEmptyEntries);

@@ -65,7 +65,7 @@ internal sealed class ExplorerAppearance : IValueConverter
         var parent=new RelativeSource(RelativeSourceMode.FindAncestor,typeof(ProjectExplorer),1);
         var bindings=new MultiBinding{Converter=new ProjectExplorer.StatusConverter()};
         bindings.Bindings.Add(new System.Windows.Data.Binding("."));bindings.Bindings.Add(new System.Windows.Data.Binding{RelativeSource=parent});bindings.Bindings.Add(new System.Windows.Data.Binding("Tag"){RelativeSource=parent});
-        state.SetValue(W.TextBlock.ForegroundProperty,M.Brushes.SteelBlue);state.SetBinding(W.TextBlock.TextProperty,bindings);panel.AppendChild(state);
+        state.SetValue(SW.FrameworkElement.MarginProperty,new SW.Thickness(5,0,0,0));state.SetValue(W.TextBlock.ForegroundProperty,M.Brushes.SteelBlue);state.SetBinding(W.TextBlock.TextProperty,bindings);panel.AppendChild(state);
         return new SW.DataTemplate{VisualTree=panel};
     }
 }

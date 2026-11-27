@@ -7,17 +7,20 @@ namespace Jindan.Modules.Files;
 public sealed partial class ProjectExplorer
 {
     DriveEntry[] clipboardItems=[];
+    internal Action<string,string> WriteClipboard=(format,value)=>SW.Clipboard.SetData(format,value);
+    internal Func<SW.IDataObject?> ReadClipboard=SW.Clipboard.GetDataObject;
+    W.TreeViewItem? cutFolder;
     bool cut;
     string clipboardTicket="";
     const string ProjectSelection="Jindan.ProjectFiles.Selection";
     void Remember(bool move){
         var items=Selected();if(items.Length==0)return;
         var ticket=Guid.NewGuid().ToString("N");
-        SW.Clipboard.SetData(ProjectSelection,ticket);
+        WriteClipboard(ProjectSelection,ticket);cutFolder=move?current:null;
         clipboardTicket=ticket;clipboardItems=items;cut=move;
         notice.Text=$"{items.Length}개 항목 {(cut?"잘라내기":"복사")}";
     }
-    Task Paste()=>PasteData(SW.Clipboard.GetDataObject());
+    Task Paste()=>PasteData(ReadClipboard());
     async Task PasteData(SW.IDataObject? data){
         if(data==null)return;
         if(data.GetData(ProjectSelection) is string ticket && ticket==clipboardTicket){
@@ -25,7 +28,7 @@ public sealed partial class ProjectExplorer
             if(cut){
                 try{
                     foreach(var item in group){await workspace.Writes.MoveAsync(item.Id,folder,lifetime.Token);clipboardItems=clipboardItems.Where(e=>e.Id!=item.Id).ToArray();}
-                }finally{await Refresh();}
+                }finally{if(cutFolder!=null && current!=cutFolder)SyncTree(cutFolder,await workspace.RefreshFilesAsync(cutFolder.Tag as string,lifetime.Token));await Refresh();}
             }else await CopyItems(group,folder);
         }else if(data.GetData(SW.DataFormats.FileDrop) is string[] files)await Upload(files,Folder);
     }
