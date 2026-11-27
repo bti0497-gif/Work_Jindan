@@ -5,6 +5,7 @@ public interface IProjectDriveWrites
 {
     Task CreateFolderAsync(string? parent, string name, CancellationToken ct);
     Task RenameAsync(string item, string name, CancellationToken ct);
+    Task CopyAsync(string item,string? destination,CancellationToken ct) => throw new NotSupportedException();
     Task MoveAsync(string item, string? destination, CancellationToken ct);
     Task TrashAsync(string item, CancellationToken ct);
     Task UploadAsync(string? parent, string name, Stream source, IProgress<long>? progress, CancellationToken ct);

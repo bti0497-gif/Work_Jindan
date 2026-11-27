@@ -104,6 +104,31 @@ public sealed partial class CloudReadService71 : IProjectDriveWrites
         await Metadata(HttpMethod.Patch,FilesUrl+"/"+item+"?supportsAllDrives=true",new {name},token);
     },ct);
 
+    public Task CopyAsync(string item,string? destination,CancellationToken ct) => Mutate("drive.copy",0,async token=>{
+        var folder=destination??driveRoot;
+        await CheckTarget(folder,true,token,item);
+        await CopyBranch(item,folder,new HashSet<string>(),token);
+    },ct);
+
+    async Task CopyBranch(string id,string folder,HashSet<string> ancestors,CancellationToken ct){
+        var source=await CheckTarget(id,false,ct);
+        await CheckTarget(folder,true,ct,id);
+        var entry=known[id];
+        var name=ProjectFileNames.Available(entry.Name,(await ListDriveCore(folder,ct)).Select(e=>e.Name));
+        ProjectFileNames.Validate(name);
+        if(!source.Folder){
+            await Metadata(HttpMethod.Post,FilesUrl+"/"+id+"/copy?supportsAllDrives=true",new {name,parents=new[]{folder}},ct);
+            return;
+        }
+        Require(ancestors.Add(id),"DRIVE_MOVE_INVALID");
+        var children=await ListDriveCore(id,ct);
+        var copy=await JsonAsync(FilesUrl+"?supportsAllDrives=true&fields=id",driveToken,new {name,mimeType=DriveEntry.FolderMime,parents=new[]{folder}},ct);
+        var newId=Text(copy,"id");DriveBoundary.Id(newId);
+        await ListDriveCore(folder,ct);
+        foreach(var child in children.Where(e=>!e.IsFolder || !DriveBoundary.ProtectedFolder(e.Name)))await CopyBranch(child.Id,newId,ancestors,ct);
+        ancestors.Remove(id);
+    }
+
     public Task MoveAsync(string item,string? destination,CancellationToken ct) => Mutate("drive.move",0,async token => {
         var folder = destination ?? driveRoot;
         var current = await CheckTarget(item,false,token);

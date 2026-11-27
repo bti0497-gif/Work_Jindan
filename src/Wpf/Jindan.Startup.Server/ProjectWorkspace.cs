@@ -74,6 +74,7 @@ internal sealed class ProjectWorkspace(ProjectChoice choice, ProjectFile77 manif
         Change(()=>drive.CreateFolderAsync(folder,name,ct),null,folder);
     public Task RenameAsync(string item,string name,CancellationToken ct) =>
         Change(()=>drive.RenameAsync(item,name,ct),item,null);
+    public Task CopyAsync(string item,string? folder,CancellationToken ct) => Change(()=>drive.CopyAsync(item,folder,ct),item,folder);
     public Task MoveAsync(string item,string? folder,CancellationToken ct) =>
         Change(()=>drive.MoveAsync(item,folder,ct),item,folder);
     public Task TrashAsync(string item,CancellationToken ct) =>
