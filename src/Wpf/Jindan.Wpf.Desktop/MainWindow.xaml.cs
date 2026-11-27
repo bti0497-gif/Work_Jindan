@@ -88,9 +88,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             context.Trace("project.window", "success");
             var accepted = picker.ShowDialog() == true;
             loginRequired = selection.LoginRequired || !server.IsAuthenticated;
-            if (accepted && !loginRequired && selection.SelectedProject is { } project)
+            if (accepted && !loginRequired && selection.SelectedProject is { } project &&
+                (project.Id == context.SelectedProject?.Id || ConfirmCloseReportStudio("다른 프로젝트를 열려면")))
             {
-                CloseReportStudio();
+                if (project.Id != context.SelectedProject?.Id) CloseReportStudio();
                 context.SelectedProject = project; context.ProjectFile = selection.ProjectFile; WorkspaceHost.Children.Clear();
                 AppTitle.Title = Title = $"더죤환경기술 · {project.Name}";
             }
@@ -104,10 +105,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         finally { starting = false; }
         if (loginRequired) RunStartup();
     }
-    void Logout(object sender, RoutedEventArgs e) => RunStartup();
+    void Logout(object sender, RoutedEventArgs e) { if (ConfirmCloseReportStudio("로그아웃하려면")) RunStartup(); }
     protected override void OnClosing(CancelEventArgs e)
     {
-        if (!context.ExitRequested && !context.ConfirmExit(this)) e.Cancel = true;
+        // One question is enough: the studio warning already asks whether to exit.
+        if (!context.ExitRequested && !(reportStudio != null ? ConfirmCloseReportStudio("본앱을 종료하려면") : context.ConfirmExit(this))) e.Cancel = true;
         if (!e.Cancel) { context.ExitRequested = true; CloseReportStudio(); server.Disconnect(); }
         base.OnClosing(e);
     }

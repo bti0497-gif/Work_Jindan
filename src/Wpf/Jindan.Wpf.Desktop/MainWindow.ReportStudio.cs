@@ -77,7 +77,8 @@ public partial class MainWindow
                 new StudioContext(member.Id, project.Id, project.Name, package, node, data), Authorized, launch.Token);
             reportStudio = owned;
             if (!Authorized()) { owned.Dispose(); return; }
-            context.Trace("studio.open", "success"); Hide();
+            // The studio runs beside the main window; the host stays usable while it is open.
+            context.Trace("studio.open", "success");
             using var aiLifetime = CancellationTokenSource.CreateLinkedTokenSource(launch.Token);
             var agentService = ReportAiBridge.ServeAsync(owned.ProcessId, Authorized, connected ? agent : null, aiLifetime.Token);
             try { await owned.WaitForExitAsync(); }
@@ -104,9 +105,14 @@ public partial class MainWindow
             owned?.Dispose(); if (ReferenceEquals(reportStudio, owned)) reportStudio = null;
             if (ReferenceEquals(studioLaunch, launch)) studioLaunch = null;
             ReportStudioMenu.IsEnabled = true;
-            if (!context.ExitRequested) { Show(); Activate(); }
+            if (!context.ExitRequested) Show();
         }
     }
+    // Ask before an action in the main window would end an open studio session.
+    private bool ConfirmCloseReportStudio(string action) => reportStudio == null ||
+        MessageBox.Show(this, $"보고서 스튜디오가 열려 있습니다. {action} 스튜디오를 닫아야 합니다.\n\n" +
+            "스튜디오에서 저장하지 않은 편집은 마지막 자동 복구 지점까지만 남습니다. 계속하시겠습니까?",
+            "보고서 스튜디오", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
     private static string FindReportRepository()
     {
         for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory != null; directory = directory.Parent)
