@@ -116,7 +116,10 @@ internal sealed class DriveWorkingCopies(IProjectWorkspace workspace,Action<stri
         try{
             // Hold a stable reader while comparing and uploading; rename-on-save and exclusive Office locks retry later.
             await using var content=await StableReader(c,ct);var hash=await Hash(content,ct);
-            if(hash==c.Record.SavedHash)return true;
+            if(hash==c.Record.SavedHash){
+                if(c.Status is "반영 대기" or "충돌" or "저장 반영 중")State(c,"편집 중");
+                return true;
+            }
             var id=c.Record.Entry.Id;var remote=await workspace.Editing.InspectAsync(id,ct);
             if(remote.Revision!=c.Record.Revision){
                 if(remote.Md5.Length==32){
