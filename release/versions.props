@@ -1,0 +1,19 @@
+<Project>
+  <PropertyGroup>
+    <Releasehost>1.1.0.0</Releasehost>
+    <Releasecontracts>1.0.1.0</Releasecontracts>
+    <Releaselogin>1.0.2.0</Releaselogin>
+    <Releaseprojects>1.0.3.0</Releaseprojects>
+    <Releasestudio>1.2.0.0</Releasestudio>
+    <Releaseworker>1.1.1.0</Releaseworker>
+    <ReleaseLegacyBoard>1.0.1.0</ReleaseLegacyBoard>
+    <ReleaseLegacyDashboard>1.0.1.0</ReleaseLegacyDashboard>
+    <ReleaseLegacyFiles>1.0.1.0</ReleaseLegacyFiles>
+    <ReleaseLegacyMembers>1.0.1.0</ReleaseLegacyMembers>
+    <ReleaseLegacyPhotos>1.0.1.0</ReleaseLegacyPhotos>
+    <ReleaseLegacyProcesses>1.0.1.0</ReleaseLegacyProcesses>
+    <ReleaseLegacyProjects>1.0.1.0</ReleaseLegacyProjects>
+    <ReleaseLegacyReportStudio>1.0.1.0</ReleaseLegacyReportStudio>
+    <ReleaseLegacyTasks>1.0.1.0</ReleaseLegacyTasks>
+  </PropertyGroup>
+</Project>

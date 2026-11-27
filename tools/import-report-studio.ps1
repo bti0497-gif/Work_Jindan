@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$PackagePath)
+param([Parameter(Mandatory=$true)][string]$PackagePath, [ValidatePattern("^[a-zA-Z0-9-]+$")][string]$ArtifactName = "report-studio-package")
 $ErrorActionPreference = 'Stop'
 $taskRoot = [IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
 $packageRoot = (Resolve-Path -LiteralPath $PackagePath).ProviderPath.TrimEnd('\','/')
@@ -31,7 +31,7 @@ $artifacts = Join-Path $taskRoot 'artifacts'
 New-Item -ItemType Directory -Path $artifacts -Force | Out-Null
 if ((Get-Item -LiteralPath $artifacts).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked artifact directory is not allowed.' }
 $temporary = Join-Path $artifacts ('studio-import-' + [Guid]::NewGuid().ToString('N'))
-$destination = Join-Path $artifacts 'report-studio-package'
+$destination = Join-Path $artifacts $ArtifactName
 $backup = Join-Path $artifacts ('report-studio-package-backup-' + [Guid]::NewGuid().ToString('N'))
 foreach ($ownedPath in @($temporary,$destination,$backup)) {
     if (![IO.Path]::GetFullPath($ownedPath).StartsWith($artifacts + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid owned integration target.' }

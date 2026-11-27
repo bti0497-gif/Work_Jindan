@@ -9,4 +9,28 @@
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
   </PropertyGroup>
  <PropertyGroup><ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode></PropertyGroup>
+  <Import Project="$(MSBuildThisFileDirectory)release/versions.props" />
+  <Import Project="$(ReleaseVersionFile)" Condition="'$(ReleaseVersionFile)' != ''" />
+  <PropertyGroup>
+    <Version>$(Releasehost)</Version>
+    <Version Condition="'$(MSBuildProjectName)' == 'Jindan.Wpf.Login'">$(Releaselogin)</Version>
+    <Version Condition="'$(MSBuildProjectName)' == 'Jindan.Wpf.Projects'">$(Releaseprojects)</Version>
+    <Version Condition="$(MSBuildProjectName.EndsWith('.Contracts')) Or '$(MSBuildProjectName)' == 'Jindan.Wpf.Shared'">$(Releasecontracts)</Version>
+    <Version Condition="'$(MSBuildProjectName)' == 'Jindan.Modules.Board'">$(ReleaseLegacyBoard)</Version>
+    <Version Condition="'$(MSBuildProjectName)' == 'Jindan.Modules.Dashboard'">$(ReleaseLegacyDashboard)</Version>
+    <Version Condition="'$(MSBuildProjectName)' == 'Jindan.Modules.Files'">$(ReleaseLegacyFiles)</Version>
+    <Version Condition="'$(MSBuildProjectName)' == 'Jindan.Modules.Members'">$(ReleaseLegacyMembers)</Version>
+    <Version Condition="'$(MSBuildProjectName)' == 'Jindan.Modules.Photos'">$(ReleaseLegacyPhotos)</Version>
+    <Version Condition="'$(MSBuildProjectName)' == 'Jindan.Modules.Processes'">$(ReleaseLegacyProcesses)</Version>
+    <Version Condition="'$(MSBuildProjectName)' == 'Jindan.Modules.Projects'">$(ReleaseLegacyProjects)</Version>
+    <Version Condition="'$(MSBuildProjectName)' == 'Jindan.Modules.ReportStudio'">$(ReleaseLegacyReportStudio)</Version>
+    <Version Condition="'$(MSBuildProjectName)' == 'Jindan.Modules.Tasks'">$(ReleaseLegacyTasks)</Version>
+    <!-- A commit elsewhere in the repository must not change an otherwise identical component. -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableSourceLink>false</EnableSourceLink>
+    <!-- Project references are local. Keep the NuGet restore graph stable when a delivery build increments a binary version. -->
+    <PackageVersion>1.0.0</PackageVersion>
+    <AssemblyVersion>$(Version)</AssemblyVersion>
+    <FileVersion>$(Version)</FileVersion>
+  </PropertyGroup>
 </Project>
