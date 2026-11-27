@@ -8,6 +8,7 @@ namespace Jindan.Fluent.Desktop;
 public partial class MainWindow
 {
     private StudioHost? reportStudio;
+    private TaskCompletionSource? studioClosed;
     private CancellationTokenSource? studioLaunch;
     private const string BasicMode = "구독을 연결하지 않으면 AI 에이전트는 사용할 수 없습니다. PDF 분석, 한글 재현, 수동 편집은 계속 사용할 수 있습니다.";
 
@@ -44,7 +45,10 @@ public partial class MainWindow
         if (starting || studioLaunch != null || reportStudio != null || !server.IsAuthenticated ||
             server.Member is not { } member || context.SelectedProject is not { } project) return;
         using var launch = new CancellationTokenSource(); studioLaunch = launch; ReportStudioMenu.IsEnabled = false;
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        studioClosed = closed;
         StudioHost? owned = null;
+        bool reopen = false;
         try
         {
             // Recheck server-visible projects before granting a new local studio session.
@@ -83,10 +87,16 @@ public partial class MainWindow
             var agentService = ReportAiBridge.ServeAsync(owned.ProcessId, Authorized, connected ? agent : null, aiLifetime.Token);
             try { await owned.WaitForExitAsync(); }
             finally { await aiLifetime.CancelAsync(); await agentService; }
-            Jindan.Contracts.DiagnosticLog.Write("report-studio","process.exit",owned.ExitCode==0?"info":"failure",ctx:new(){
-                ["kind"]="Studio",["processExitCode"]=owned.ExitCode,["memoryBytes"]=Environment.WorkingSet});
-            if (!launch.IsCancellationRequested && owned.ExitCode != 0)
-                throw new IOException("Report Studio exited before completing the session.");
+            var reason = launch.IsCancellationRequested || context.ExitRequested ? "hostRequested" : owned.ExitCode switch
+            {
+                0 => "userClosedWindow", 22 => "hostRequested", 20 => "parentPipeClosed", 21 => "sessionCancelled", 2 => "unhandledException", _ => "processTerminated"
+            };
+            var unexpected = reason is not ("userClosedWindow" or "hostRequested");
+            Jindan.Contracts.DiagnosticLog.Write("report-studio","process.exit",unexpected?"failure":"info",ctx:new(){
+                ["kind"]="Studio",["processExitCode"]=owned.ExitCode,["reason"]=reason,["initiator"]=reason switch { "userClosedWindow"=>"user", "hostRequested"=>"host", "unhandledException"=>"studio", _=>"unknown" },["memoryBytes"]=Environment.WorkingSet});
+            if (unexpected && Authorized())
+                reopen = MessageBox.Show(this, "보고서 스튜디오가 예기치 않게 닫혔습니다. 다시 여시겠습니까?",
+                    "보고서 스튜디오",MessageBoxButton.YesNo,MessageBoxImage.Warning) == MessageBoxResult.Yes;
         }
         catch (OperationCanceledException caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); }
         catch (Exception caughtFailure) when (launch.IsCancellationRequested) { DiagnosticLog.Caught("host", caughtFailure); }
@@ -104,9 +114,12 @@ public partial class MainWindow
         {
             owned?.Dispose(); if (ReferenceEquals(reportStudio, owned)) reportStudio = null;
             if (ReferenceEquals(studioLaunch, launch)) studioLaunch = null;
+            if (ReferenceEquals(studioClosed,closed)) studioClosed=null;
+            closed.TrySetResult();
             ReportStudioMenu.IsEnabled = true;
             if (!context.ExitRequested) Show();
         }
+        if (reopen && !context.ExitRequested) OpenReportStudio(sender,e);
     }
     // Ask before an action in the main window would end an open studio session.
     private bool ConfirmCloseReportStudio(string action) => reportStudio == null ||
@@ -120,5 +133,7 @@ public partial class MainWindow
                 File.Exists(Path.Combine(directory.FullName, "global.json"))) return directory.FullName;
         throw new DirectoryNotFoundException("Report engine development checkout is missing.");
     }
-    private void CloseReportStudio() { studioLaunch?.Cancel(); reportStudio?.Dispose(); reportStudio = null; }
+    // Revocation is sent by the owning heartbeat. The launch continuation records
+    // the child's exit code before it disposes the process handle.
+    private void CloseReportStudio() => studioLaunch?.Cancel();
 }
