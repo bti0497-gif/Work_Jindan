@@ -50,12 +50,17 @@ public partial class MainWindow
             // Recheck server-visible projects before granting a new local studio session.
             var projects = await server.ListProjectsAsync(launch.Token);
             if (!projects.Any(item => item.Id == project.Id)) throw new UnauthorizedAccessException("Project access is no longer available.");
-            var root = FindReportRepository();
-            var runtime = Path.Combine(root, ".tools", "dotnet", "dotnet.exe");
-            var package = Path.Combine(AppContext.BaseDirectory, "report-studio");
-            var node = Path.Combine(package, "runtime", "node.exe");
-            var data = Path.Combine(root, "artifacts", "report-studio", "run-"+Jindan.Contracts.DiagnosticLog.RunId.ToString("N"), Guid.NewGuid().ToString("N"));
-            var entry = Path.Combine(package, "app", "ReportStudio.App.dll");
+            var installed = App.Installation;
+            var root = installed ?? FindReportRepository();
+            var runtime = installed == null ? Path.Combine(root,".tools","dotnet","dotnet.exe") :
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"dotnet","dotnet.exe");
+            var package = installed == null ? Path.Combine(AppContext.BaseDirectory,"report-studio") : Path.Combine(installed,"modules","engine-worker");
+            var node = Path.Combine(package,"runtime","node.exe");
+            var userWork = installed == null ? Path.Combine(root,"artifacts","report-studio") :
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Deojon","Jindan","studio-sessions");
+            var data = Path.Combine(userWork, "run-"+DiagnosticLog.RunId.ToString("N"), Guid.NewGuid().ToString("N"));
+            var entry = installed == null ? Path.Combine(package,"app","ReportStudio.App.dll") :
+                Path.Combine(installed,"modules","report-studio","ReportStudio.App.dll");
             bool Authorized() => !launch.IsCancellationRequested && !context.ExitRequested && server.IsAuthenticated &&
                 server.Member?.Id == member.Id && context.SelectedProject?.Id == project.Id;
             var agent = new CodexReportEditAgent(member.Id);

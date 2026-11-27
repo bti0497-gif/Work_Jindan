@@ -5,16 +5,29 @@
       "jindan.contracts": {
         "type": "Project"
       },
+      "jindan.core": {
+        "type": "Project",
+        "dependencies": {
+          "Jindan.Contracts": "[1.0.1, )"
+        }
+      },
+      "jindan.infrastructure": {
+        "type": "Project",
+        "dependencies": {
+          "Jindan.Contracts": "[1.0.1, )",
+          "Jindan.Core": "[1.1.0, )"
+        }
+      },
       "jindan.modulehost": {
         "type": "Project",
         "dependencies": {
-          "Jindan.Contracts": "[1.0.0, )"
+          "Jindan.Contracts": "[1.0.1, )"
         }
       },
       "jindan.update": {
         "type": "Project",
         "dependencies": {
-          "Jindan.ModuleHost": "[1.0.0, )"
+          "Jindan.ModuleHost": "[1.1.0, )"
         }
       }
     }

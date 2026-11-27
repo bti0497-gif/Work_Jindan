@@ -13,6 +13,15 @@ namespace Jindan.Fluent.Desktop;
 
 public partial class App : Application
 {
+    internal static string? Installation
+    {
+        get
+        {
+            var host = new DirectoryInfo(AppContext.BaseDirectory);
+            return host.Name == "host" && host.Parent?.Name == "modules" ? host.Parent.Parent?.FullName : null;
+        }
+    }
+    private Jindan.Update.ApplicationLease? installationLease;
     IStartupServer? server;
     private readonly CancellationTokenSource uploads = new();
     protected override void OnStartup(StartupEventArgs e)
@@ -28,12 +37,24 @@ public partial class App : Application
         };
         AppDomain.CurrentDomain.UnhandledException += (_,a) => {if(a.ExceptionObject is Exception ex) DiagnosticLog.Unhandled("AppDomain",ex,a.IsTerminating);};
         TaskScheduler.UnobservedTaskException += (_,a)=>DiagnosticLog.Unhandled("TaskScheduler",a.Exception,false);
+        if (Installation is { } installed)
+        {
+            if (e.Args.SequenceEqual(new[] {"--release-health"}))
+            {
+                try { InstalledHealth.Check(installed); Shutdown(0); }
+                catch (Exception error) { DiagnosticLog.Caught("host",error); Shutdown(2); }
+                return;
+            }
+            try { installationLease = Jindan.Update.ApplicationLease.Acquire(installed); }
+            catch(Exception error) { DiagnosticLog.Caught("host",error); Shutdown(2); return; }
+        }
         base.OnStartup(e);
-        _ = Task.Run(()=>DiagnosticDriveUploader.RunAsync(AppContext.BaseDirectory,DiagnosticLog.DirectoryPath,uploads.Token));
+        _ = Task.Run(()=>DiagnosticDriveUploader.RunAsync(Installation ?? AppContext.BaseDirectory,DiagnosticLog.DirectoryPath,uploads.Token));
         Branding.ApplyAccent();
         // This WPF startup uses its own preferences/logs. No legacy workspace migration or account copying.
-        var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Deojon", "Jindan", "Wpf");
-        var diagnostic = new Diagnostic71(Path.Combine(data, "diagnostics"));
+        var data = DiagnosticLog.TestRoot is { } testRoot ? Path.Combine(testRoot,"wpf-profile") :
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Deojon", "Jindan", "Wpf");
+        var diagnostic = new Diagnostic71(Path.Combine(DiagnosticLog.TestRoot ?? data, "diagnostics"));
         diagnostic.Write("app.start", "start");
         try
         {
@@ -52,5 +73,5 @@ public partial class App : Application
             Shutdown(2);
         }
     }
-    protected override void OnExit(ExitEventArgs e) { uploads.Cancel(); server?.Dispose(); DiagnosticLog.Close(); base.OnExit(e); }
+    protected override void OnExit(ExitEventArgs e) { uploads.Cancel(); server?.Dispose(); installationLease?.Dispose(); DiagnosticLog.Close(); base.OnExit(e); }
 }

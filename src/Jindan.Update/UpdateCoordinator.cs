@@ -1,4 +1,4 @@
-﻿using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
+using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
 using System.Text.Json;
 using Jindan.ModuleHost;
 
@@ -132,7 +132,7 @@ public sealed partial class UpdateCoordinator(ModuleTrustPolicy trust, int hostC
     }
     public Task RecoverInterruptedAsync(string installationRoot, CancellationToken cancellationToken = default, Action<string>? durableStageObserver = null)
     {
-        using var diagnostic = new global::Jindan.Contracts.DiagnosticLog.Operation("updater", "update.rollback", System.Reflection.Assembly.GetExecutingAssembly());
+        using var diagnostic = new global::Jindan.Contracts.DiagnosticLog.Operation("updater", "recovery", System.Reflection.Assembly.GetExecutingAssembly());
         try
         {
             cancellationToken.ThrowIfCancellationRequested(); var root = Path.GetFullPath(installationRoot);
@@ -259,7 +259,14 @@ public sealed partial class UpdateCoordinator(ModuleTrustPolicy trust, int hostC
                 return new(request.PatchId, request.ModuleId, current.Manifest.Version, candidate.Manifest.Version, "committed", current.ManifestSha256, candidate.ManifestSha256);
             }
             catch (PackageException ex) when (ex.Code == "HEALTH_CLEANUP_PENDING") { DiagnosticLog.Caught("updater", ex); AtomicJson(JournalPath(root), journal with { Stage = "health-cleanup-pending" }); throw; }
-            catch (System.Exception caughtFailure) { DiagnosticLog.Caught("updater", caughtFailure); Restore(root, journal, durableStageObserver); throw; }
+            catch (Exception failure)
+            {
+                DiagnosticLog.Caught("updater", failure);
+                using var rollback = new DiagnosticLog.Operation("updater", "update.rollback", GetType().Assembly);
+                try { Restore(root, journal, durableStageObserver); }
+                catch (Exception restoreFailure) { rollback.Failed(restoreFailure); throw; }
+                throw;
+            }
         }
         catch (Exception operationError)
         {

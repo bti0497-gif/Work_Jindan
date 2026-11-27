@@ -1,4 +1,4 @@
-﻿using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
+using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
 using System.Diagnostics;
 using System.Text.Json;
 using Jindan.ModuleHost;
@@ -97,6 +97,7 @@ public static class Program
         AppDomain.CurrentDomain.ProcessExit += (_, _) => Jindan.Contracts.DiagnosticLog.Close();
         try
         {
+            if (args.FirstOrDefault() is "installed" or "stage" or "activate" or "sign-channel" or "make-key" or "verify-image" or "verify-channel") return await SignedChannel.CommandAsync(args);
             var options = new Options(args); object result;
             if (options.Command == "pack") result = Pack(options);
             else if (options.Command == "trust-add")

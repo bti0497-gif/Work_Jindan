@@ -1,22 +1,24 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>WinExe</OutputType><UseAppHost>false</UseAppHost><UseWPF>true</UseWPF><ApplicationIcon>../../Jindan.Desktop/Assets/brand.ico</ApplicationIcon></PropertyGroup>
+  <PropertyGroup><StudioPackageRoot Condition="'$(StudioPackageRoot)' == ''">$(MSBuildProjectDirectory)/../../../artifacts/report-studio-package</StudioPackageRoot></PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../Jindan.Update/Jindan.Update.csproj" />
     <ProjectReference Include="../Jindan.Wpf.Shared/Jindan.Wpf.Shared.csproj" />
     <ProjectReference Include="../Jindan.Startup.Server/Jindan.Startup.Server.csproj" />
     <ProjectReference Include="../Jindan.Wpf.Login/Jindan.Wpf.Login.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../Jindan.Wpf.Projects/Jindan.Wpf.Projects.csproj" ReferenceOutputAssembly="false" />
-    <Reference Include="ReportStudio.Launch"><HintPath>../../../artifacts/report-studio-package/app/ReportStudio.Launch.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="ReportStudio.Launch"><HintPath>$(StudioPackageRoot)/app/ReportStudio.Launch.dll</HintPath><Private>true</Private></Reference>
     <EmbeddedResource Include="../../Jindan.Desktop/Assets/server-public.json" LogicalName="server-public.json" />
   </ItemGroup>
   <Target Name="CopyStartupModules" AfterTargets="Build">
-    <ItemGroup><StartupModule Include="../Jindan.Wpf.Login/bin/$(Configuration)/$(TargetFramework)/Jindan.Wpf.Login.dll;../Jindan.Wpf.Projects/bin/$(Configuration)/$(TargetFramework)/Jindan.Wpf.Projects.dll" /></ItemGroup>
+  <ItemGroup><StartupModule Include="../Jindan.Wpf.Login/bin/$(Configuration)/$(TargetFramework)/Jindan.Wpf.Login.dll;../Jindan.Wpf.Projects/bin/$(Configuration)/$(TargetFramework)/Jindan.Wpf.Projects.dll" /></ItemGroup>
     <Copy SourceFiles="@(StartupModule)" DestinationFolder="$(TargetDir)modules" SkipUnchangedFiles="true" />
   </Target>
   <Target Name="RequireReportStudioPackage" BeforeTargets="ResolveAssemblyReferences">
-    <Error Condition="!Exists('../../../artifacts/report-studio-package/studio-package.json')" Text="Import a ReportStudio package with tools/import-report-studio.ps1 before building the WPF app. See docs/report-studio79.md." />
+    <Error Condition="!Exists('$(StudioPackageRoot)/studio-package.json')" Text="Import a ReportStudio package with tools/import-report-studio.ps1 before building the WPF app. See docs/report-studio79.md." />
   </Target>
-  <Target Name="CopyReportStudio" AfterTargets="Build">
-    <ItemGroup><StudioFiles Include="../../../artifacts/report-studio-package/**/*" /></ItemGroup>
+  <Target Name="CopyReportStudio" AfterTargets="Build" Condition="'$(BuildInstalledLayout)' != 'true'">
+  <ItemGroup><StudioFiles Include="$(StudioPackageRoot)/**/*" /></ItemGroup>
     <Copy SourceFiles="@(StudioFiles)" DestinationFiles="@(StudioFiles->'$(TargetDir)report-studio/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
   </Target>
 </Project>

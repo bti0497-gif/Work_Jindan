@@ -19,6 +19,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         InitializeComponent(); Icon = Branding.Icon;
         Loaded += MaximizeOnFirstLoad;
         ContentRendered += StartOnce;
+        if (App.Installation is { } root)
+        {
+            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+            timer.Tick += (_, _) => UpdateNotice.Visibility = System.IO.File.Exists(System.IO.Path.Combine(root,".delivery","pending.json")) ? Visibility.Visible : Visibility.Collapsed;
+            timer.Start();
+            Closed += (_, _) => timer.Stop();
+        }
     }
     void MaximizeOnFirstLoad(object sender, RoutedEventArgs e)
     {

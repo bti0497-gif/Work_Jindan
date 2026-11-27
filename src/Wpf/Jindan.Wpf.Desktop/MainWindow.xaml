@@ -20,6 +20,7 @@
     <MenuItem Header="회원관리" IsEnabled="False" /><MenuItem Header="설정"><MenuItem Header="진단 로그 묶음 만들기…" Click="BundleDiagnostics" /><MenuItem Header="내 AI 구독 연결…" Click="ConnectAiSubscription" /><MenuItem Header="로그아웃" Click="Logout" /></MenuItem>
    </Menu>
   </Border>
+  <TextBlock x:Name="UpdateNotice" Grid.Row="1" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="6,0" Background="{DynamicResource ApplicationBackgroundBrush}" Visibility="Collapsed" Text="업데이트를 받았습니다. 다음 실행에 적용됩니다." />
   <!-- Future sidebar and workspace DLL views are attached only after authenticated project selection. -->
   <Grid Grid.Row="2" x:Name="WorkspaceHost" />
  </Grid>

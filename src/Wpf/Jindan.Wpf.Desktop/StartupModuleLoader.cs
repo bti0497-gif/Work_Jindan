@@ -18,7 +18,7 @@ public sealed class StartupModuleLoader(string root)
             "projects" => ("Jindan.Wpf.Projects.dll", "Jindan.Fluent.Projects.ProjectsModule"),
             _ => throw new InvalidOperationException("Unknown startup module")
         };
-        var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.GetFullPath(Path.Combine(root, "modules", file)));
+        var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.GetFullPath(App.Installation is {} installed ? Path.Combine(installed,"modules", id, file) : Path.Combine(root, "modules", file)));
         module = Activator.CreateInstance(assembly.GetType(type, throwOnError: true)!) as IStartupUiModule ?? throw new InvalidDataException();
         if (module.Id != id) throw new InvalidDataException();
         loaded.Add(id, module); return module;
