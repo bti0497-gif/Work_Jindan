@@ -34,11 +34,11 @@ public sealed partial class CloudReadService71
         while(queue.TryDequeue(out var folder)){
             if(!visited.Add(folder))continue;
             Require(visited.Count<=20000,"CLOUD_LIST_LIMIT");
-            await CheckTarget(folder,true,token,requireListed:false);
+            await CheckTarget(folder,true,token,requireListed:false,allowTrashedParents:true);
             foreach(var row in await TrashQuery($"'{folder}' in parents and (trashed=true or mimeType='{DriveEntry.FolderMime}')",token)){
                 if(Text(row,"mimeType")==DriveEntry.FolderMime && DriveBoundary.ProtectedFolder(Text(row,"name")))continue;
-                if(row.GetProperty("trashed").GetBoolean())Append(row);
-                else if(Text(row,"mimeType")==DriveEntry.FolderMime){var child=Text(row,"id");DriveBoundary.Id(child);queue.Enqueue(child);}
+                if(row.GetProperty("trashed").GetBoolean() && (!row.TryGetProperty("explicitlyTrashed",out var explicitTrash) || explicitTrash.GetBoolean()))Append(row);
+                if(Text(row,"mimeType")==DriveEntry.FolderMime){var child=Text(row,"id");DriveBoundary.Id(child);queue.Enqueue(child);}
             }
         }
         foreach(var row in await TrashQuery($"trashed=true and appProperties has {{ key='jindanTrashRoot' and value='{Hash(driveRoot)}' }}",token)){
@@ -56,7 +56,9 @@ public sealed partial class CloudReadService71
             string args="";
             if(row.TryGetProperty("parents",out var parents)&&parents.GetArrayLength()>0){
                 Require(parents.GetArrayLength()==1,"DRIVE_FOLDER_SCOPE");var parent=parents[0].GetString()!;
-                await CheckTarget(parent,true,token,requireListed:false);
+                await CheckTarget(parent,true,token,requireListed:false,allowTrashedParents:true);
+                var origin=await JsonAsync(FilesUrl+"/"+parent+"?supportsAllDrives=true&fields=trashed",driveToken,null,token);
+                if(origin.GetProperty("trashed").GetBoolean()){args="&addParents="+driveRoot+"&removeParents="+parent;root=true;}
             }else{
                 Require(AppProperty(row,"jindanTrashRoot")==Hash(driveRoot),"DRIVE_FOLDER_SCOPE");
                 await CheckTarget(driveRoot,true,token);args="&addParents="+driveRoot;root=true;
