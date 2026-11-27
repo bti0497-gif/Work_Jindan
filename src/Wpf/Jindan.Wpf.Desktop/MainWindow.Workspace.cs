@@ -12,7 +12,8 @@ namespace Jindan.Fluent.Desktop;
 public partial class MainWindow
 {
     IProjectWorkspace? workspace;
-    void ClearWorkspace(){ WorkspaceHost.Children.Clear(); workspace?.Dispose(); workspace=null; }
+    ProjectExplorer? explorer;
+    void ClearWorkspace(){ explorer?.Dispose(); explorer=null; WorkspaceHost.Children.Clear(); workspace?.Dispose(); workspace=null; }
     void OpenProjectWorkspace()
     {
         ClearWorkspace();
@@ -29,7 +30,7 @@ public partial class MainWindow
     {
         WorkspaceHost.Children.Clear();
         if(workspace==null){WorkspaceHost.Children.Add(ProjectPanels.Text("프로젝트 연결 정보를 확인해 주세요."));return;}
-        WorkspaceHost.Children.Add(files ? new ProjectExplorer(workspace) :
+        WorkspaceHost.Children.Add(files ? (explorer??=new ProjectExplorer(workspace,App.Installation is {} installed?System.IO.Path.Combine(installed,"modules","engine-worker"):null)) :
             new ProjectOverview(workspace,new PersonalTaskSection(),new ProcessSection(),new ProjectGallery()));
     }
 }

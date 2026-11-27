@@ -119,7 +119,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         // One question is enough: the studio warning already asks whether to exit.
         if (awaitingStudioExit) { e.Cancel=true; base.OnClosing(e); return; }
-        if (!context.ExitRequested && !(reportStudio != null ? ConfirmCloseReportStudio("본앱을 종료하려면") : context.ConfirmExit(this))) e.Cancel = true;
+        var transferring=explorer?.HasPendingTransfers==true;
+        if (transferring && MessageBox.Show(this,"진행 중인 파일 전송을 취소하고 종료할까요?","파일 관리",MessageBoxButton.YesNo)!=MessageBoxResult.Yes) { e.Cancel=true; base.OnClosing(e); return; }
+        if (!context.ExitRequested && !(reportStudio != null ? ConfirmCloseReportStudio("본앱을 종료하려면") : transferring || context.ConfirmExit(this))) e.Cancel = true;
         if (!e.Cancel)
         {
             var pending = context.ExitRequested ? null : studioClosed?.Task;
