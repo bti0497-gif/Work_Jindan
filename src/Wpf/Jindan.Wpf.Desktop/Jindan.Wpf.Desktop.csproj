@@ -2,6 +2,7 @@
   <PropertyGroup><OutputType>WinExe</OutputType><UseAppHost>false</UseAppHost><UseWPF>true</UseWPF><ApplicationIcon>../../Jindan.Desktop/Assets/brand.ico</ApplicationIcon></PropertyGroup>
   <PropertyGroup><StudioPackageRoot Condition="'$(StudioPackageRoot)' == ''">$(MSBuildProjectDirectory)/../../../artifacts/report-studio-package</StudioPackageRoot></PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Jindan.Wpf.Startup.Tests" />
     <ProjectReference Include="../../Modules/Processes/Jindan.Modules.Processes.csproj" />
     <ProjectReference Include="../../Modules/Tasks/Jindan.Modules.Tasks.csproj" />
     <ProjectReference Include="../../Modules/Dashboard/Jindan.Modules.Dashboard.csproj" />

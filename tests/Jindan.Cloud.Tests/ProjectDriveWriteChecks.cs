@@ -50,6 +50,27 @@ internal static class ProjectDriveWriteChecks
         await cloud.MoveAsync(created.Id,"a",default);
         check((await cloud.ListDriveAsync("a",default)).Any(e=>e.Id==created.Id),"move reconciles source and destination");
         await cloud.TrashAsync(created.Id,default);check(fake.Nodes[created.Id].Trashed,"trash sets trashed without deleting");
+        var removed=await cloud.ProjectTrashAsync(default);
+        check(removed.Any(r=>r.Entry.Id==created.Id) && removed.All(r=>r.Entry.Id!="foreign"),"trash view follows reachable project folders");
+        check(!await cloud.RestoreProjectItemAsync(created.Id,default) && !fake.Nodes[created.Id].Trashed,"restore retains original folder");
+        await cloud.ListDriveAsync("a",default);await cloud.TrashAsync(created.Id,default);fake.Nodes[created.Id]=fake.Nodes[created.Id] with{Parent=""};
+        check(await cloud.RestoreProjectItemAsync(created.Id,default) && fake.Nodes[created.Id].Parent=="root","restore a marked orphan to project root");
+        await cloud.ListDriveAsync(null,default);await cloud.MoveAsync(created.Id,"a",default);await cloud.ListDriveAsync("a",default);await cloud.TrashAsync(created.Id,default);fake.Nodes["a"]=fake.Nodes["a"] with{Trashed=true};
+        check((await cloud.ProjectTrashAsync(default)).Any(e=>e.Entry.Id==created.Id) && await cloud.RestoreProjectItemAsync(created.Id,default),"explicitly trashed child of a deleted folder restores to the root");
+        fake.Nodes["a"]=fake.Nodes["a"] with{Trashed=false};
+        var state=await cloud.InspectFileAsync("file",default);
+        await cloud.MarkFileAsync("file","fixture-marker","가상 사용자",false,default);
+        var marked=await cloud.InspectFileAsync("file",default);
+        check(marked.OtherEditor("another",DateTimeOffset.UtcNow) && !marked.OtherEditor("another",DateTimeOffset.UtcNow.AddHours(13)),"editing advisory expires");
+        await cloud.MarkFileAsync("file","fixture-marker","가상 사용자",true,default);
+        using(var edit=new MemoryStream([10,20])){
+            await Refuses(()=>cloud.UpdateFileContentAsync("file","old",edit,default),"DRIVE_CONFLICT");
+            var updated=await cloud.UpdateFileContentAsync("file",state.Revision,edit,default);
+            check(updated.Revision!=state.Revision && fake.Patched.SequenceEqual(new byte[]{10,20}),"conditional same-ID media update");
+        }
+        check((await cloud.FileVersionsAsync("file",default)).Count==2,"project file version history");
+        await cloud.CopyAsync("file","a",default);
+        check(fake.Nodes.Values.Any(n=>n.Name=="자료.txt" && n.Parent=="a"),"file copy under project root");
         var bytes=new byte[6*1024*1024+157];new Random(42).NextBytes(bytes);using var input=new MemoryStream(bytes);
         await Refuses(()=>cloud.UploadAsync(null,"자료.txt",input,null,default),"DRIVE_NAME_TAKEN");
         var unique=ProjectFileNames.Available("자료.txt",["자료.txt","자료 (1).txt"]);
@@ -60,6 +81,10 @@ internal static class ProjectDriveWriteChecks
         fake.Continue.SetResult();await upload;
 
         check(unique=="자료 (2).txt" && fake.Probes==1 && fake.Upload.ToArray().SequenceEqual(input.ToArray()),"resumable upload recovers acknowledged offset after 503 and preserves bytes");
+        input.Position=0;
+        var latest=await cloud.InspectFileAsync("file",default);
+        await cloud.UpdateFileContentAsync("file",latest.Revision,input,default);
+        check(fake.VersionUpload.ToArray().SequenceEqual(bytes),"large same-ID save uses a conditional resumable session");
         using var cancel=new CancellationTokenSource();
         fake.CancelAtChunk=cancel;
         try{await cloud.UploadAsync(null,"cancel.bin",input,null,cancel.Token);throw new Exception("cancel ignored");}
@@ -91,13 +116,15 @@ internal static class ProjectDriveWriteChecks
             ["root"]=new("Root",""),["a"]=new("A","root"),["b"]=new("B","a"),["json"]=new("json","root"),
             ["foreign"]=new("Outside",""),["file"]=new("자료.txt","root",false)
         };
-        public readonly MemoryStream Upload=new();
+        public readonly MemoryStream Upload=new(), VersionUpload=new();
+        readonly Dictionary<string,Dictionary<string,string?>> props=new();
+        public byte[] Patched=[];int revision=1;
         bool injected,rateLimited;
         public bool HoldUpload;
         public CancellationTokenSource? CancelAtChunk;
         public readonly TaskCompletionSource Started=new(TaskCreationOptions.RunContinuationsAsynchronously),Continue=new(TaskCreationOptions.RunContinuationsAsynchronously);
         static HttpResponseMessage Json(object data)=>new(HttpStatusCode.OK){Content=new StringContent(JsonSerializer.Serialize(data))};
-        object FileRow(string id,Node n)=>new{id,name=n.Name,mimeType=n.Folder?DriveEntry.FolderMime:"text/plain",parents=n.Parent==""?Array.Empty<string>():[n.Parent],trashed=n.Trashed};
+        object FileRow(string id,Node n)=>new{id,name=n.Name,mimeType=n.Folder?DriveEntry.FolderMime:"text/plain",parents=n.Parent==""?Array.Empty<string>():[n.Parent],trashed=n.Trashed,headRevisionId=revision.ToString(),appProperties=props.GetValueOrDefault(id)??new Dictionary<string,string?>()};
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r,CancellationToken ct){
             var uri=r.RequestUri!;var q=System.Web.HttpUtility.ParseQueryString(uri.Query);var path=uri.AbsolutePath;
             if(uri.Host=="oauth2.googleapis.com"){
@@ -106,13 +133,21 @@ internal static class ProjectDriveWriteChecks
             }
             if(uri.Host!="www.googleapis.com")throw new Exception("unexpected remote host in fixture");
             if(r.Method==HttpMethod.Get){
+                if(path.EndsWith("/revisions"))return Json(new{revisions=new[]{new{id="1",size="1"},new{id="2",size="2"}}});
                 if(path=="/drive/v3/files"){
+                    if(q["q"]!.StartsWith("trashed=true and appProperties"))return Json(new{files=Nodes.Where(v=>v.Value.Trashed && props.ContainsKey(v.Key)).Select(v=>FileRow(v.Key,v.Value))});
                     var folder=q["q"]!.Split('\'')[1];
-                    return Json(new{files=Nodes.Where(kv=>kv.Value.Parent==folder&&!kv.Value.Trashed).Select(kv=>FileRow(kv.Key,kv.Value))});
+                    return Json(new{files=Nodes.Where(kv=>kv.Value.Parent==folder && (q["q"]!.Contains("or mimeType")?kv.Value.Trashed||kv.Value.Folder:!kv.Value.Trashed)).Select(kv=>FileRow(kv.Key,kv.Value))});
                 }
-                var id=path.Split('/').Last();return Json(FileRow(id,Nodes[id]));
+                var id=path.Split('/').Last();var metadata=Json(FileRow(id,Nodes[id]));metadata.Headers.ETag=new(JsonSerializer.Serialize(revision.ToString()));return metadata;
             }
             Mutations++;
+            if(q["upload_id"]=="revision" && r.Method==HttpMethod.Put){
+                if(r.Headers.IfMatch.Single().Tag!=JsonSerializer.Serialize(revision.ToString()))return new(HttpStatusCode.PreconditionFailed);
+                var chunk=await r.Content!.ReadAsByteArrayAsync(ct);VersionUpload.Write(chunk);
+                if(VersionUpload.Length==r.Content.Headers.ContentRange!.Length){revision++;return Json(FileRow("file",Nodes["file"]));}
+                var ack=new HttpResponseMessage((HttpStatusCode)308);ack.Headers.TryAddWithoutValidation("Range","bytes=0-"+(VersionUpload.Length-1));return ack;
+            }
             if(r.Method==HttpMethod.Put){
                 CancelAtChunk?.Cancel();ct.ThrowIfCancellationRequested();
                 if(HoldUpload){Started.TrySetResult();await Continue.Task.WaitAsync(ct);}
@@ -126,17 +161,29 @@ internal static class ProjectDriveWriteChecks
                 var ack=new HttpResponseMessage((HttpStatusCode)308);ack.Headers.TryAddWithoutValidation("Range","bytes=0-"+(Upload.Length-1));return ack;
             }
             if(r.Headers.Authorization?.Parameter!="fake-write")throw new Exception("write without upgraded token");
+            if(path.StartsWith("/upload/") && r.Method==HttpMethod.Patch){
+                if(r.Headers.IfMatch.Single().Tag!=JsonSerializer.Serialize(revision.ToString()))return new(HttpStatusCode.PreconditionFailed);
+                if(q["uploadType"]=="resumable"){
+                    var session=Json(new{});session.Headers.Location=new Uri("https://www.googleapis.com/upload/drive/v3/files/file?upload_id=revision");return session;
+                }
+                Patched=await r.Content!.ReadAsByteArrayAsync(ct);revision++;return Json(FileRow("file",Nodes["file"]));
+            }
             using var content=JsonDocument.Parse(await r.Content!.ReadAsByteArrayAsync(ct));var data=content.RootElement;
             if(path.StartsWith("/upload/")){
                 if(!rateLimited){rateLimited=true;return new(HttpStatusCode.TooManyRequests);}
                 var reply=Json(new{});reply.Headers.Location=new Uri("https://www.googleapis.com/upload/drive/v3/files?upload_id=fake");return reply;
             }
+            if(path.EndsWith("/copy")){Nodes["copy"]=new(data.GetProperty("name").GetString()!,data.GetProperty("parents")[0].GetString()!,false);return Json(new{id="copy"});}
             if(r.Method==HttpMethod.Post){Nodes.Add("new",new(data.GetProperty("name").GetString()!,data.GetProperty("parents")[0].GetString()!));}
             else if(r.Method==HttpMethod.Patch){
                 var id=path.Split('/').Last();var node=Nodes[id];
                 if(data.TryGetProperty("name",out var name))node=node with{Name=name.GetString()!};
                 if(data.TryGetProperty("trashed",out var trash))node=node with{Trashed=trash.GetBoolean()};
-                if(q["addParents"] is {} folder){if(q["removeParents"]!=node.Parent)throw new Exception();node=node with{Parent=folder};}
+                if(q["addParents"] is {} folder){if(node.Parent!="" && q["removeParents"]!=node.Parent)throw new Exception();node=node with{Parent=folder};}
+                if(data.TryGetProperty("appProperties",out var app)){
+                    if(!props.TryGetValue(id,out var dict))props[id]=dict=new();
+                    foreach(var kv in app.EnumerateObject())dict[kv.Name]=kv.Value.GetString();
+                }
                 Nodes[id]=node;
             }else throw new Exception("unexpected mutation");
             return Json(new{id="new"});

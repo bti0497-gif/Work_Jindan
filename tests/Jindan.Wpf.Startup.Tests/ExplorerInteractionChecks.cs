@@ -14,7 +14,7 @@ internal static partial class ProjectWorkspaceChecks
 {
     static void ExerciseExplorer(ProjectExplorer explorer,ListView list,Fixture fixture,TreeViewItem root,Action layout,Action<bool,string> check)
     {
-        var path=Directory.CreateDirectory(Path.GetFullPath("artifacts/project-files-1128")).FullName;
+        var path=Directory.CreateDirectory(Path.GetFullPath("artifacts/explorer-workflow-1128")).FullName;
         void Until(Func<bool> ready){
             var timer=System.Diagnostics.Stopwatch.StartNew();
             while(!ready() && timer.Elapsed.TotalSeconds<25){layout();Thread.Sleep(12);}
@@ -24,7 +24,7 @@ internal static partial class ProjectWorkspaceChecks
             element.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(element),0,key){RoutedEvent=Keyboard.PreviewKeyDownEvent});
             layout();
         }
-        void Click(string text)=>All<Button>(explorer).First(b=>Equals(b.Content,text)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void Click(string text)=>All<Button>(explorer).First(b=>Equals(b.Content,text) || System.Windows.Automation.AutomationProperties.GetName(b)==text).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         void Capture(string name,FrameworkElement? overlay=null){
             layout();
             RenderTargetBitmap Frame(FrameworkElement e){
@@ -42,8 +42,8 @@ internal static partial class ProjectWorkspaceChecks
             var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(pixels));using var file=File.Create(Path.Combine(path,name+".png"));png.Save(file);
         }
         root.IsSelected=true;layout();list.SelectedIndex=1;
-        Until(()=>All<Image>(explorer).Any(i=>i.Source!=null));
-        check(All<Image>(explorer).Any(i=>i.Source is BitmapSource),"PDF first page rendered by bundled PDF.js from synthetic bytes");
+        Until(()=>All<Image>(explorer).Any(i=>i.Source is BitmapSource { PixelWidth: >100 }));
+        check(All<Image>(explorer).Any(i=>i.Source is BitmapSource { PixelWidth: >100 }),"PDF first page rendered by bundled PDF.js from synthetic bytes");
         Capture("01-list-pdf");
         list.SelectAll();layout();check(All<TextBlock>(explorer).Any(t=>t.Text=="2개 선택됨"),"multi-selection updates properties");
         Capture("02-multi");
@@ -52,18 +52,20 @@ internal static partial class ProjectWorkspaceChecks
         const BindingFlags flags=BindingFlags.NonPublic|BindingFlags.Instance;
         SendKey(list,Key.F2);var popup=(Popup)typeof(ProjectExplorer).GetField("rename",flags)!.GetValue(explorer)!;
         var field=(TextBox)popup.Child;check(popup.IsOpen && field.Text=="현장 사진","F2 opens inline rename");Capture("04-rename",field);SendKey(field,Key.Escape);check(!popup.IsOpen,"Esc cancels rename");
-        SendKey(list,Key.Enter);Until(()=>list.Items.Count==1);check(list.Items.Cast<DriveEntry>().Single().Id=="image","Enter navigates into folder");Click("보기 전환");layout();check(list.View==null && list.ItemTemplate!=null,"view toggle switches to tiles");
+        SendKey(list,Key.Enter);Until(()=>list.Items.Count==1);check(list.Items.Cast<DriveEntry>().Single().Id=="image","Enter navigates into folder");Click("큰 아이콘");layout();check(list.View==null && list.ItemTemplate!=null,"view toggle switches to tiles");
         Until(()=>All<Image>(list).Any(i=>i.Source!=null));check(All<Image>(list).Any(i=>i.Source!=null),"large icons show image thumbnails");Capture("05-thumbnails");
-        SendKey(list,Key.Back);layout();Click("보기 전환");layout();
+        SendKey(list,Key.Back);layout();Click("자세히");layout();
         var source=(DriveEntry)list.Items[1];
         var dragFormat=(string)typeof(ProjectExplorer).GetField("dragFormat",flags)!.GetValue(explorer)!;
-        void Drop(UIElement target,DataObject data,DragDropEffects effect){
+        void Drop(UIElement target,DataObject data,DragDropEffects effect,DragDropKeyStates keys=DragDropKeyStates.None){
             var ctor=typeof(DragEventArgs).GetConstructors(flags).Single(c=>c.GetParameters().Length==5);
-            var args=(DragEventArgs)ctor.Invoke([data,DragDropKeyStates.None,effect,target,new Point()]);
+            var args=(DragEventArgs)ctor.Invoke([data,keys,effect,target,new Point()]);
             args.RoutedEvent=DragDrop.DropEvent;target.RaiseEvent(args);layout();
         }
         Drop((TreeViewItem)root.Items[0],new DataObject(dragFormat,new[]{source}),DragDropEffects.Move);
         check(fixture.MovedTo=="photos","dropping item on tree folder dispatches move");
+        Drop((TreeViewItem)root.Items[0],new DataObject(dragFormat,new[]{source}),DragDropEffects.Copy,DragDropKeyStates.ControlKey);
+        check(fixture.CopiedTo=="photos","Ctrl drop copies into project tree folder");
         var sample=Path.Combine(path,"synthetic-upload.bin");File.WriteAllBytes(sample,new byte[4096]);
         Drop(list,new DataObject(DataFormats.FileDrop,new[]{sample}),DragDropEffects.Copy);
         Until(()=>All<TextBlock>(explorer).Any(t=>t.Text.Contains("2,048")));
@@ -77,7 +79,7 @@ internal static partial class ProjectWorkspaceChecks
         using var archive=ZipFile.OpenRead(zip);
         check(archive.GetEntry("현장 사진/설비 배치.png")?.Length==fixture.Image.Length && archive.GetEntry("진단 일정.pdf")!=null,"multi-download ZIP preserves folder structure and original file bytes");
         list.UnselectAll();SendKey(list,Key.Apps);
-        check(list.ContextMenu.Items.OfType<MenuItem>().Select(m=>m.Header).SequenceEqual(new[]{"새 폴더","파일 올리기","동기화"}),"blank-area menu offers create, upload and sync");
+        check(list.ContextMenu.Items.OfType<MenuItem>().Select(m=>m.Header).SequenceEqual(new[]{"새 폴더","파일 올리기","붙여넣기","동기화"}),"blank-area menu offers create, upload and sync");
         list.ContextMenu.IsOpen=false;
         list.SelectedIndex=0;SendKey(list,Key.F2);
         popup=(Popup)typeof(ProjectExplorer).GetField("rename",flags)!.GetValue(explorer)!;
@@ -91,5 +93,58 @@ internal static partial class ProjectWorkspaceChecks
         var search=All<TextBox>(explorer).Single(t=>Equals(t.ToolTip,"현재 폴더에서 이름 검색"));
         search.Text="일정";layout();check(list.Items.Cast<DriveEntry>().Single().Id=="report","current-folder name search");
         search.Clear();layout();
+        list.SelectedItem=list.Items.Cast<DriveEntry>().Single(e=>e.Id=="report");layout();
+        var report=(DriveEntry)list.SelectedItem;
+        var clip=new DataObject();explorer.WriteClipboard=(format,value)=>clip.SetData(format,value);explorer.ReadClipboard=()=>clip;
+        Click("복사");((TreeViewItem)root.Items[0]).IsSelected=true;layout();fixture.CopiedTo=null;
+        Click("붙여넣기");Until(()=>fixture.CopiedTo=="photos");check(fixture.CopiedTo=="photos","clipboard transfer copies original selection to current folder");
+        root.IsSelected=true;layout();list.SelectedItem=report;Click("잘라내기");((TreeViewItem)root.Items[0]).IsSelected=true;layout();fixture.MovedTo=null;
+        Click("붙여넣기");Until(()=>fixture.MovedTo=="photos");check(fixture.MovedTo=="photos","cut and paste moves the selected file");
+        var uploadedBefore=fixture.Uploads;clip=new DataObject(DataFormats.FileDrop,new[]{sample});Click("붙여넣기");
+        Until(()=>fixture.Uploads>uploadedBefore && !explorer.HasPendingTransfers);check(fixture.Uploads>uploadedBefore,"paste Windows file-drop data queues an upload");
+        root.IsSelected=true;layout();list.SelectedItem=report;layout();
+        var work=(DriveWorkingCopies)typeof(ProjectExplorer).GetField("working",flags)!.GetValue(explorer)!;
+        var timer=(System.Windows.Threading.DispatcherTimer)typeof(ProjectExplorer).GetField("editTimer",flags)!.GetValue(explorer)!;timer.Stop();
+        string file="";
+        void Wait(Task task){Until(()=>task.IsCompleted);task.GetAwaiter().GetResult();}
+        Wait(OpenFile());async Task OpenFile(){file=await work.Open(report,report.Name,_=>{},default);}
+        Capture("07-editing");
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(file)!,"~lock.tmp"),"temp");
+        Wait(work.Flush(true,false,default));check(fixture.WritesCount==0,"lock file and unmodified source never trigger a version upload");
+        File.WriteAllText(file,"first");File.WriteAllText(file,"latest");Thread.Sleep(150);Wait(work.Flush(false,false,default));
+        check(fixture.WritesCount==0,"consecutive file saves are debounced");Thread.Sleep(1000);
+        using(var office=new FileStream(file,FileMode.Open,FileAccess.ReadWrite,FileShare.ReadWrite|FileShare.Delete))Wait(work.Flush(false,false,default));
+        check(fixture.WritesCount==1 && System.Text.Encoding.UTF8.GetString(fixture.Remote)=="latest" && work.Status(report.Id)=="반영됨","watcher publishes latest bytes once to the same item");Capture("08-synced");
+        fixture.Revision++;File.WriteAllText(file,"pending");Wait(work.Flush(true,false,default));
+        check(work.Status(report.Id)=="충돌" && fixture.WritesCount==1,"remote version change preserves local bytes and blocks upload");Capture("09-conflict");
+        DriveEntry? sent=null;explorer.SendSource+=entry=>sent=entry;SendKey(list,Key.Apps);
+        var studio=list.ContextMenu.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,"보고서 스튜디오에서 열기"));
+        Capture("10-send-source",list.ContextMenu);studio.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));list.ContextMenu.IsOpen=false;
+        check(sent==report,"studio command passes selected source to host");
+        work.Dispose();using var restart=new DriveWorkingCopies(fixture,(_,_)=>{},(_,_)=>ConflictChoice.Overwrite);
+        void Age(){
+            var journal=Directory.GetFiles(fixture.WorkCacheDirectory,"journal.json",SearchOption.AllDirectories).Single();
+            var data=System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(journal))!;
+            data["LastUsed"]=DateTimeOffset.UtcNow.AddDays(-20);File.WriteAllText(journal,data.ToJsonString());
+        }
+        Age();int prompts=0;Wait(restart.Recover(_=>{prompts++;return false;},default));Wait(restart.Clean(default));
+        check(prompts==1 && File.ReadAllText(file)=="pending","declined recovery and cleanup preserve unpublished changes");
+        Wait(restart.Recover(_=>true,default));check(fixture.WritesCount==2 && System.Text.Encoding.UTF8.GetString(fixture.Remote)=="pending","approved recovery after restart publishes pending version");
+        Wait(restart.Close(default));restart.Dispose();Age();Wait(restart.Clean(default));check(!File.Exists(file),"aged clean payload removed only after hash verification");
+        fixture.Remote=Fixture.Pdf();
+        var session=Directory.CreateTempSubdirectory("Jindan-Source-Test-").FullName;
+        var bridge=new Jindan.Fluent.Desktop.ReportSourceBridge(session,fixture,()=>true);bridge.Prepare();
+        Wait(bridge.Stage([report],default));
+        var inbox=Path.Combine(session,"drive-inbox");
+        check(Directory.GetFiles(inbox,"*.ready").Length==1 && Directory.GetFiles(inbox,"*.pdf",SearchOption.AllDirectories).Select(File.ReadAllBytes).Single().SequenceEqual(fixture.Remote),"host passes only immutable source bytes and an empty ready marker");
+        try{Wait(bridge.Stage([report with{Size=512L*1024*1024+1}],default));throw new Exception("accepted oversized source");}
+        catch(InvalidDataException){check(Directory.GetFiles(inbox,"*.ready").Length==1,"over-limit source refused before publishing any delivery");}
+        bool sawTrash=false;
+        explorer.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(()=>{
+            var dialog=Window.GetWindow(explorer).OwnedWindows.Cast<Window>().Single(w=>w.Title=="프로젝트 휴지통");
+            sawTrash=All<ListView>(dialog).Single().Items.OfType<ProjectTrashItem>().Any(t=>t.DeletedBy=="시험 사용자");
+            Capture("11-project-trash",(FrameworkElement)dialog.Content);dialog.Close();
+        }));
+        Click("휴지통");check(sawTrash,"trash dialog lists only workspace results and deletion metadata");
     }
 }

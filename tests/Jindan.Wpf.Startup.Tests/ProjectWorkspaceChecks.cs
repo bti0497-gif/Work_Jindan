@@ -14,9 +14,26 @@ using Jindan.Modules.Files;
 
 internal static partial class ProjectWorkspaceChecks
 {
-    private sealed class Fixture : IProjectWorkspace, IProjectDriveWrites
+    private sealed class Fixture : IProjectWorkspace, IProjectDriveWrites, IProjectDriveEditing,IProjectTrash
     {
-        internal byte[] Image=[];
+        public string WorkCacheDirectory {get;}=Directory.CreateTempSubdirectory("Jindan-Work-Test-").FullName;
+        internal byte[] Image=[],Remote=Pdf();
+        internal int Revision=1,WritesCount,Uploads;internal string? CopiedTo;
+        public IProjectDriveEditing Editing=>this;
+        public IProjectTrash Trash=>this;
+        public Task<IReadOnlyList<ProjectTrashItem>> ListAsync(CancellationToken ct)=>Task.FromResult<IReadOnlyList<ProjectTrashItem>>([new(new("trash","이전 측정표.xlsx","application/octet-stream"),"시험 사용자",DateTimeOffset.Now)]);
+        public Task<bool> RestoreAsync(string id,CancellationToken ct)=>Task.FromResult(false);
+        public Task<IReadOnlyList<DriveVersion>> VersionsAsync(string id,CancellationToken ct)=>Task.FromResult<IReadOnlyList<DriveVersion>>([new(Revision.ToString(),null,Remote.Length)]);
+        public Task<DriveFileState> InspectAsync(string id,CancellationToken ct)=>Task.FromResult(new DriveFileState(Revision.ToString(),"","root","","",null));
+        public Task MarkAsync(string id,string marker,bool release,CancellationToken ct)=>Task.CompletedTask;
+        public async Task<DriveFileState> UpdateContentAsync(string id,string expected,Stream input,CancellationToken ct){
+            if(expected!=Revision.ToString())throw new InvalidOperationException("stale revision");
+            using var buffer=new MemoryStream();await input.CopyToAsync(buffer,ct);Remote=buffer.ToArray();WritesCount++;Revision++;return await InspectAsync(id,ct);
+        }
+        public Task CopyAsync(string id,string? parent,CancellationToken ct){CopiedTo=parent;return Task.CompletedTask;}
+        public Task DownloadSourceAsync(string id,Stream target,long remaining,CancellationToken ct){
+            if(Remote.Length>remaining)throw new InvalidDataException();return target.WriteAsync(Remote,ct).AsTask();
+        }
         internal readonly TaskCompletionSource Uploaded=new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal string? MovedTo,NewFolder;
         internal string FolderName="현장 사진";
@@ -26,7 +43,7 @@ internal static partial class ProjectWorkspaceChecks
         public Task RenameAsync(string item,string name,CancellationToken ct){FolderName=name;return Task.CompletedTask;}
         public Task MoveAsync(string item,string? parent,CancellationToken ct){MovedTo=parent;return Task.CompletedTask;}
         public async Task UploadAsync(string? parent,string name,Stream input,IProgress<long>? progress,CancellationToken ct){
-            progress?.Report(input.Length/2);await Uploaded.Task.WaitAsync(ct);
+            Uploads++;progress?.Report(input.Length/2);await Uploaded.Task.WaitAsync(ct);
         }
         internal static byte[] Pdf(){
             string[] objects=["<< /Type /Catalog /Pages 2 0 R >>","<< /Type /Pages /Count 1 /Kids [3 0 R] >>","<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 120] /Contents 4 0 R /Resources << >> >>","<< /Length 15 >>\nstream\n0 0 60 50 re f\nendstream"];
@@ -45,7 +62,7 @@ internal static partial class ProjectWorkspaceChecks
         public Task<IReadOnlyList<DriveEntry>> FilesAsync(string? folder,CancellationToken ct)=>Task.FromResult<IReadOnlyList<DriveEntry>>(folder==null?
             [new("photos",FolderName,DriveEntry.FolderMime),new("report","진단 일정.pdf","application/pdf",1024,DateTimeOffset.UnixEpoch){ModifiedBy="시험 작성자"}]:
             [new("image","설비 배치.png","image/png",Image.Length){ModifiedBy="시험 작성자"}]);
-        public Task DownloadAsync(string id,Stream output,CancellationToken ct)=>output.WriteAsync(id=="image"?Image:Pdf(),ct).AsTask();
+        public Task DownloadAsync(string id,Stream output,CancellationToken ct)=>output.WriteAsync(id=="image"?Image:Remote,ct).AsTask();
         public void Dispose(){}
     }
     private static IEnumerable<T> All<T>(DependencyObject root) where T:DependencyObject
