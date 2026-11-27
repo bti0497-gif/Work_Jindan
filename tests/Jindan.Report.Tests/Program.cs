@@ -46,8 +46,12 @@ var recoveredContextFile=Path.Combine(temporary,"recovery-context.json");await F
 var recovery=await Payload(await service.ExecuteAsync(context,Command("createRecovery",recoveredContextFile)));var archive=recovery["value"]!["bytes"]!["$workerFile"]!;var archivePath=archive["path"]!.GetValue<string>();var archiveSha=archive["sha256"]!.GetValue<string>();
 var recovered=await Payload(await service.ExecuteAsync(context,new ReportCommand("recover",context.ProjectId!,archivePath,archiveSha)));Check(recovered["value"]!["manifest"]!["state"]!["untrustedApproval"]!.GetValue<bool>(),"recovery preserves state only as untrusted data");Check((await service.ExecuteAsync(context,Command("writeDraft",reviewFile))).ErrorCode=="REANALYSIS_REQUIRED","recovery never restores old review approval");
 Check(Convert.ToHexStringLower(SHA256.HashData(await File.ReadAllBytesAsync(source)))==sha,"original synthetic source remains unchanged");
-using var controls=new ReportService(Path.Combine(temporary,"process-controls"),node,worker,500,true);
-Check((await controls.ExecuteAsync(context,Command("test:cpu"))).ErrorCode=="TIMEOUT","noncooperative CPU timeout kills owned process");Check(controls.ActiveWorkerCount==0,"timeout awaited process exit");
+using (var deadline = new ReportService(Path.Combine(temporary,"deadline"),node,worker,500,true))
+{
+    Check((await deadline.ExecuteAsync(context,Command("test:cpu"))).ErrorCode=="TIMEOUT","noncooperative CPU timeout kills owned process");
+    Check(deadline.ActiveWorkerCount==0,"timeout awaited process exit");
+}
+using var controls=new ReportService(Path.Combine(temporary,"process-controls"),node,worker,30000,true);
 using var cancel=new CancellationTokenSource();var progress=new InlineProgress(_=>cancel.Cancel());var canceled=await controls.ExecuteAsync(context,Command("test:hang"),progress,cancel.Token);Check(canceled.ErrorCode=="CANCELLED"&&controls.ActiveWorkerCount==0,"cancel owns kill and exit wait");
 Check((await controls.ExecuteAsync(context,Command("test:crash"))).ErrorCode=="WORKER_CRASH","worker crash refused");Check((await controls.ExecuteAsync(context,Command("test:echo"))).Ok,"fresh process retry after crash");
 var concurrent=await Task.WhenAll(Enumerable.Range(0,3).Select(i=>controls.ExecuteAsync(context with{ContextId="concurrent-"+i},Command("test:echo"))));Check(concurrent.All(r=>r.Ok)&&concurrent.Select(r=>r.RequestId).Distinct().Count()==3,"concurrent requests remain bound");

@@ -5,7 +5,9 @@ const hash=b=>createHash('sha256').update(b).digest('hex'),projectId='project:wo
 process.env.JINDAN_WORKER_TEST='1';
 async function setup(operation='test:echo'){
     const sessionDirectory=await fs.mkdtemp(path.join(os.tmpdir(),'jindan-worker66-'));
-    return {nodePath:process.execPath,workerPath,sessionDirectory,request:{protocol:'jindan-worker/1',requestId:randomUUID(),projectId,sourceSha256:'a'.repeat(64),operation,files:{}},timeoutMs:10000};
+    // Content checks allow for cold worker startup on release build machines.
+    // The explicit deadline/cancellation cases below retain their own short timeouts.
+    return {nodePath:process.execPath,workerPath,sessionDirectory,request:{protocol:'jindan-worker/1',requestId:randomUUID(),projectId,sourceSha256:'a'.repeat(64),operation,files:{}},timeoutMs:60000};
 }
 const invoke=async options=>(await import(clientUrl)).invokeWorker(options);
 async function descriptor(dir,name,bytes){const file=path.join(dir,name);await fs.writeFile(file,bytes);return {path:file,sha256:hash(bytes)};}
