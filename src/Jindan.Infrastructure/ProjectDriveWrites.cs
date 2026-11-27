@@ -32,10 +32,10 @@ public sealed partial class CloudReadService71 : IProjectDriveWrites
     }
 
     // Re-read the complete parent chain before mutation: a previously listed folder can have moved.
-    async Task<(string Parent, bool Folder)> CheckTarget(string id, bool destination, CancellationToken ct, string? moving = null)
+    async Task<(string Parent, bool Folder)> CheckTarget(string id, bool destination, CancellationToken ct, string? moving = null,bool requireListed=true)
     {
         DriveBoundary.Id(id);
-        Require(known.ContainsKey(id), "DRIVE_FOLDER_SCOPE");
+        Require(!requireListed || known.ContainsKey(id), "DRIVE_FOLDER_SCOPE");
         Require(destination || id != driveRoot, "DRIVE_PROTECTED");
         var seen = new HashSet<string>();
         string current = id, parent = "";

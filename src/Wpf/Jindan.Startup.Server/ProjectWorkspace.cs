@@ -6,7 +6,7 @@ using Jindan.Infrastructure.Cloud;
 using Jindan.Infrastructure.Drive;
 namespace Jindan.Startup.Server;
 
-internal sealed class ProjectWorkspace(ProjectChoice choice, ProjectFile77 manifest, CloudReadService71 server, string user, Func<bool> authorized) : IProjectWorkspace, IProjectDriveWrites, IDriveListingProvider
+internal sealed class ProjectWorkspace(ProjectChoice choice, ProjectFile77 manifest, CloudReadService71 server, string user, string display, Func<bool> authorized) : IProjectWorkspace, IProjectDriveWrites, IProjectDriveEditing, IDriveListingProvider
 {
     // Each selected project has a separate root, token and reachable-file set.
     private readonly CloudReadService71 drive = new();
@@ -38,6 +38,16 @@ internal sealed class ProjectWorkspace(ProjectChoice choice, ProjectFile77 manif
 
     DriveListingCache? cache;
     readonly System.Collections.Concurrent.ConcurrentDictionary<string,byte> primed = new();
+    public string WorkCacheDirectory=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Deojon","Jindan","drive-work",user,
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(choice.Id+"\0"+manifest.Drive.RootFolderId))));
+    public IProjectDriveEditing Editing=>this;
+    public Task<DriveFileState> InspectAsync(string id,CancellationToken ct){RequireSession();return drive.InspectFileAsync(id,ct);}
+    public Task MarkAsync(string id,string marker,bool release,CancellationToken ct){RequireSession();return drive.MarkFileAsync(id,marker,display,release,ct);}
+    public async Task<DriveFileState> UpdateContentAsync(string id,string revision,Stream input,CancellationToken ct){
+        DriveFileState? result=null;
+        await Change(async()=>{result=await drive.UpdateFileContentAsync(id,revision,input,ct);},id,null);
+        return result!;
+    }
     public IProjectDriveWrites Writes => this;
     bool IDriveListingProvider.IsSynthetic => false;
     async Task<DriveListing> IDriveListingProvider.ListAsync(DriveScope scope,string folder,CancellationToken ct)

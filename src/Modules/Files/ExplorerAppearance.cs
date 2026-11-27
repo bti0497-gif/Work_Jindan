@@ -60,6 +60,12 @@ internal sealed class ExplorerAppearance : IValueConverter
         if(textUnder)name.SetValue(W.TextBlock.TextAlignmentProperty,SW.TextAlignment.Center);
         name.SetValue(W.TextBlock.TextTrimmingProperty,SW.TextTrimming.CharacterEllipsis);
         name.SetBinding(W.TextBlock.TextProperty,new System.Windows.Data.Binding("Name"));
-        panel.AppendChild(name);return new SW.DataTemplate{VisualTree=panel};
+        panel.AppendChild(name);
+        var state=new SW.FrameworkElementFactory(typeof(W.TextBlock));
+        var parent=new RelativeSource(RelativeSourceMode.FindAncestor,typeof(ProjectExplorer),1);
+        var bindings=new MultiBinding{Converter=new ProjectExplorer.StatusConverter()};
+        bindings.Bindings.Add(new System.Windows.Data.Binding("."));bindings.Bindings.Add(new System.Windows.Data.Binding{RelativeSource=parent});bindings.Bindings.Add(new System.Windows.Data.Binding("Tag"){RelativeSource=parent});
+        state.SetValue(W.TextBlock.ForegroundProperty,M.Brushes.SteelBlue);state.SetBinding(W.TextBlock.TextProperty,bindings);panel.AppendChild(state);
+        return new SW.DataTemplate{VisualTree=panel};
     }
 }

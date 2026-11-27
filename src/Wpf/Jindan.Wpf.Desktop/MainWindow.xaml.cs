@@ -107,7 +107,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (loginRequired) RunStartup();
     }
     void Logout(object sender, RoutedEventArgs e) { if (ConfirmCloseReportStudio("로그아웃하려면")) RunStartup(); }
-    bool awaitingStudioExit;
+    bool awaitingStudioExit,checkingFileEdits,fileEditsFinished;
+    async Task FinishFileEdits(){
+        await System.Windows.Threading.Dispatcher.Yield();
+        try{fileEditsFinished=explorer==null || await explorer.FinishEditingAsync();}
+        finally{checkingFileEdits=false;}
+        if(fileEditsFinished)Close();
+    }
     async Task FinishCloseAsync(Task studioExit)
     {
         try { await studioExit.WaitAsync(TimeSpan.FromSeconds(12)); }
@@ -118,10 +124,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     protected override void OnClosing(CancelEventArgs e)
     {
         // One question is enough: the studio warning already asks whether to exit.
-        if (awaitingStudioExit) { e.Cancel=true; base.OnClosing(e); return; }
+        if (awaitingStudioExit || checkingFileEdits) { e.Cancel=true; base.OnClosing(e); return; }
         var transferring=explorer?.HasPendingTransfers==true;
-        if (transferring && MessageBox.Show(this,"진행 중인 파일 전송을 취소하고 종료할까요?","파일 관리",MessageBoxButton.YesNo)!=MessageBoxResult.Yes) { e.Cancel=true; base.OnClosing(e); return; }
-        if (!context.ExitRequested && !(reportStudio != null ? ConfirmCloseReportStudio("본앱을 종료하려면") : transferring || context.ConfirmExit(this))) e.Cancel = true;
+        if (!fileEditsFinished && transferring && MessageBox.Show(this,"진행 중인 파일 전송을 취소하고 종료할까요?","파일 관리",MessageBoxButton.YesNo)!=MessageBoxResult.Yes) { e.Cancel=true; base.OnClosing(e); return; }
+        if (!fileEditsFinished && !context.ExitRequested && !(reportStudio != null ? ConfirmCloseReportStudio("본앱을 종료하려면") : transferring || context.ConfirmExit(this))) e.Cancel = true;
+        if(!e.Cancel && !fileEditsFinished && explorer?.HasEditingFiles==true){e.Cancel=true;checkingFileEdits=true;_=FinishFileEdits();}
         if (!e.Cancel)
         {
             var pending = context.ExitRequested ? null : studioClosed?.Task;

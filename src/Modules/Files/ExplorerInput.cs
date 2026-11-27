@@ -161,12 +161,11 @@ public sealed partial class ProjectExplorer
         list.ContextMenu=menu;menu.PlacementTarget=target??(SW.UIElement)list;
         menu.Placement=keyboard?PlacementMode.Center:PlacementMode.MousePoint;menu.IsOpen=true;
     }
-    Task OpenSelected(){
+    async Task OpenSelected(){
         if(Selected() is [var entry]){
             if(entry.IsFolder){var child=current?.Items.OfType<W.TreeViewItem>().FirstOrDefault(n=>Equals(n.Tag,entry.Id));if(child!=null)Select(child);}
-            else System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://drive.google.com/open?id="+Uri.EscapeDataString(entry.Id)){UseShellExecute=true});
+            else await EditFile(entry);
         }
-        return Task.CompletedTask;
     }
     Task WebOpen(){
         if(Selected() is [var item] && !item.IsFolder)System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://drive.google.com/open?id="+Uri.EscapeDataString(item.Id)){UseShellExecute=true});

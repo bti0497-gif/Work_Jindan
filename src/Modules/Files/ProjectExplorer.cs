@@ -49,7 +49,7 @@ public sealed partial class ProjectExplorer : W.Grid, IDisposable
         search.TextChanged+=(_,_)=>Filter();
         list.SelectionChanged+=async(_,_)=>await Safe(ShowDetails);
         list.MouseDoubleClick+=async(_,e)=>{if(RowAt(e.OriginalSource)!=null && !Editing) await Safe(OpenSelected);};
-        WireInput();
+        WireInput();SetupEditing();
         Add(tree,2,0);Add(Splitter(),2,1);Add(list,2,2);Add(Splitter(),2,3);
         details.Margin=new(12,0,0,0);inspector.Content=details;Add(inspector,2,4);
         Loaded+=(_,_)=>{
@@ -148,11 +148,15 @@ public sealed partial class ProjectExplorer : W.Grid, IDisposable
             if(file.ModifiedTime is {} time && time!=DateTimeOffset.UnixEpoch)details.Children.Add(Text($"수정일   {file.ModifiedTime?.ToLocalTime().ToString("yyyy-MM-dd HH:mm")??"정보 없음"}"));
             details.Children.Add(Text($"수정한 사람   {file.ModifiedBy??"정보 없음"}"));
             if(!file.IsFolder)details.Children.Add(Action("내 PC에서 열기","WorkspaceAction",async(_,_)=>await Safe(()=>LocalOpen(file))));
+            if(!file.IsFolder && working!=null){details.Children.Add(Action("버전 · 편집 상태","WorkspaceAction",async(_,_)=>await Safe(async()=>{
+                var state=await workspace.Editing.InspectAsync(file.Id,lifetime.Token);
+                SW.MessageBox.Show(Owner,$"현재 버전 {state.Revision}\n{EditStatus(file)}","파일 버전");})));
+                if(EditStatus(file)=="충돌")details.Children.Add(Action("충돌 해결","WorkspaceAction",async(_,_)=>await Safe(async()=>{await working.Flush(true,true,lifetime.Token);})));}
             var image=CanPreview(file)?await ImageAsync(workspace,file,520,op.Token):file.MimeType=="application/pdf"?await PdfFirstPage.Render(workspace,file,previewEngine,op.Token):null;
             if(!op.IsCancellationRequested)details.Children.Insert(0,new W.Image{Source=image??ExplorerAppearance.Description(file).Icon,MaxHeight=pane=="미리 보기 창"?480:205,Margin=new(0,8,0,8)});
         }catch(OperationCanceledException) when(op.IsCancellationRequested){}
         catch(Exception error){DiagnosticLog.Caught("files",error);if(!op.IsCancellationRequested)details.Children.Add(Text("미리보기를 열 수 없습니다."));}
         finally{if(selection==op)selection=null;}
     }
-    public void Dispose(){lifetime.Cancel();activeTransfer?.Cancel();}
+    public void Dispose(){editTimer.Stop();lifetime.Cancel();activeTransfer?.Cancel();working?.Dispose();}
 }

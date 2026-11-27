@@ -138,10 +138,13 @@ public sealed partial class ProjectExplorer
         await DownloadTo([file],path,ct);
         // Mark the file as internet-origin before handing it to its registered application.
         await File.WriteAllTextAsync(path+":Zone.Identifier","[ZoneTransfer]\r\nZoneId=3\r\n",ct);
+        LaunchLocal(path);
+    });
+    static void LaunchLocal(string path){
         if(Documents.Contains(Path.GetExtension(path)))Process.Start(new ProcessStartInfo(path){UseShellExecute=true});
         else{
             var openWith=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"OpenWith.exe"));
             openWith.ArgumentList.Add(path);Process.Start(openWith);
         }
-    });
+    }
 }
