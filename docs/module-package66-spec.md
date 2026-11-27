@@ -1,4 +1,6 @@
-﻿# Module package and local update contract66
+# Module package and local update contract66
+
+The local review commands below describe the original schema-1 package workflow. The WPF delivery launcher now verifies an ECDSA-signed channel, stages per-module updates and calls the same transaction coordinator after the shell exits. For installation, version rules and publisher operations see [first deployment](first-deployment.md).
 
 Implemented after the coordinator recorded M1 passed. This is a trusted-local development package mechanism, not production publisher authentication, a plugin sandbox, a live DLL replacement system, or company report approval. The prior F:/jindan remains read-only. All module/update source is new in F:/jindan-dotnet.
 

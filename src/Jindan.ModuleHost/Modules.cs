@@ -7,7 +7,11 @@ using System.Text.RegularExpressions;
 
 namespace Jindan.ModuleHost;
 
-public sealed record PackageFile(string Path, long Size, string Sha256);
+public sealed record PackageFile(string Path, long Size, string Sha256)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? AssemblyVersion { get; init; }
+}
 public sealed record PackageDependency(string ModuleId, string MinimumVersion);
 public sealed record ModuleManifest
 {
@@ -81,6 +85,9 @@ public static partial class ModuleCatalog
             if (!File.Exists(full)) throw new PackageException("PAYLOAD_MISSING", "A declared module file is absent.");
             RejectAncestors(root, full);
             if (new FileInfo(full).Length != file.Size || !string.Equals(Hash(full), file.Sha256, StringComparison.OrdinalIgnoreCase)) throw new PackageException("HASH_MISMATCH", "Module file integrity check failed.");
+            if (file.AssemblyVersion is { } declared && (!Version.TryParse(declared, out var version) ||
+                !full.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || AssemblyName.GetAssemblyName(full).Version != version))
+                throw new PackageException("VERSION_MISMATCH", "Assembly and manifest versions differ.");
         }
         foreach (var path in EnumerateSafeFiles(root))
         {

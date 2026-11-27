@@ -1,4 +1,6 @@
-﻿# One-feature patch66 integration runbook
+# One-feature patch66 integration runbook
+
+The local review commands below describe the original schema-1 package workflow. The WPF delivery launcher now verifies an ECDSA-signed channel, stages per-module updates and calls the same transaction coordinator after the shell exits. For installation, version rules and publisher operations see [first deployment](first-deployment.md).
 
 The implemented package/update contract is in module-package66-spec.md; the review launcher/CLI commands are in run-review66.md. Both describe trusted local hashes accurately, not production signing. This document separates fixture results from the root-owned actual product test.
 

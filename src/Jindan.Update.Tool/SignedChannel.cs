@@ -10,7 +10,7 @@ using Jindan.Update;
 namespace Jindan.Update.Tool;
 
 internal sealed record Delivery(string Module, string Version, string Previous, string Kind, int ContractMajor,
-    string ArchiveSha256, string ManifestSha256, long Bytes);
+    string ArchiveSha256, string ManifestSha256, long Bytes, string MinimumHostContract);
 internal sealed record Channel(string Schema, Delivery[] Patches);
 internal sealed record Envelope(string Payload, string Signature);
 
@@ -39,6 +39,7 @@ internal static class SignedChannel
         foreach (var p in index.Patches)
             if (!Inventory.Contains(p.Module) || !Version.TryParse(p.Previous,out var old) || !Version.TryParse(p.Version,out var next) ||
                 next <= old || p.Kind != (p.Module == "host" ? "full" : "module") || p.ContractMajor != 1 ||
+                !Version.TryParse(p.MinimumHostContract, out var minimal) || minimal.Major != p.ContractMajor || minimal.Revision < 0 ||
                 !Digest(p.ArchiveSha256) || !Digest(p.ManifestSha256) || p.Bytes is < 1 or > PackageLimit ||
                 !transitions.Add((p.Module,p.Previous))) throw new InvalidDataException("Invalid signed transition.");
         return index;
@@ -176,13 +177,19 @@ internal static class SignedChannel
             File.Move(receipt+".tmp",receipt,true);
         }
         foreach(var p in channel.Patches) trust.Add(p.ManifestSha256);
-        foreach(var patch in Needed(root,channel).ToArray())
+        foreach(var patch in Needed(root,channel).OrderBy(p => p.Module == "host" ? 0 : 1).ToArray())
         {
             var temp=Directory.CreateTempSubdirectory("jindan-candidate-");
             try
             {
                 using(var verify=Operation("update.verify")) {
-                    try { Unpack(Path.Combine(dir,patch.ArchiveSha256+".zip"),temp.FullName,patch); }
+                    try {
+                        Unpack(Path.Combine(dir,patch.ArchiveSha256+".zip"),temp.FullName,patch);
+                        var directory = patch.Module == "host" ? temp.FullName : Path.Combine(root,"modules","host");
+                        var contract = System.Reflection.AssemblyName.GetAssemblyName(Path.Combine(directory,"Jindan.Contracts.dll")).Version;
+                        if (contract == null || contract.Major != patch.ContractMajor || contract < Version.Parse(patch.MinimumHostContract))
+                            throw new InvalidDataException("The package requires a different host contract.");
+                    }
                     catch(Exception error) {verify.Failed(error);throw;}
                 }
                 await new UpdateCoordinator(new(trust)).ApplyAsync(new(root,patch.Module,temp.FullName,patch.Previous,"p-"+patch.ManifestSha256),
@@ -196,7 +203,7 @@ internal static class SignedChannel
                         return await health(token);
                     },healthTimeout:TimeSpan.FromSeconds(45),cancellationToken:ct);
             }
-            catch (PackageException error) when (error.Code == "HEALTH_FAILED")
+            catch (Exception error) when (error is InvalidDataException or BadImageFormatException or CryptographicException || error is PackageException { Code: "HEALTH_FAILED" or "VERSION_MISMATCH" })
             {
                 File.Move(pending,Path.Combine(dir,"rejected-"+Hash(signed)),true);
                 throw;
