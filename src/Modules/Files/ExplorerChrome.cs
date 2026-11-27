@@ -64,7 +64,7 @@ public sealed partial class ProjectExplorer
         return connect;
     }
     static W.ContextMenu Choices(IEnumerable<(string title,System.Action action)> items){var menu=new W.ContextMenu();foreach(var (title,act) in items){var item=new W.MenuItem{Header=title};item.Click+=(_,_)=>act();menu.Items.Add(item);}return menu;}
-    W.ContextMenu MoreMenu()=>Choices(new (string,System.Action)[]{("작업 캐시 관리",async()=>await Safe(ManageCache)),("동기화",async()=>await Safe(Refresh)),("파일 올리기",async()=>await Safe(PickUpload)),("다운로드",async()=>await Safe(PickDownload)),("웹에서 열기",async()=>await Safe(WebOpen))});
+    W.ContextMenu MoreMenu()=>Choices(new (string,System.Action)[]{("휴지통",async()=>await Safe(OpenTrash)),("작업 캐시 관리",async()=>await Safe(ManageCache)),("동기화",async()=>await Safe(Refresh)),("파일 올리기",async()=>await Safe(PickUpload)),("다운로드",async()=>await Safe(PickDownload)),("웹에서 열기",async()=>await Safe(WebOpen))});
     Stack<W.TreeViewItem> PathNodes(){var nodes=new Stack<W.TreeViewItem>();for(var n=current;n!=null;n=n.Parent as W.TreeViewItem)nodes.Push(n);return nodes;}
     async Task NavigateAddress(){
         var parts=address.Text.Replace('/','\\').Split('\\',StringSplitOptions.RemoveEmptyEntries);

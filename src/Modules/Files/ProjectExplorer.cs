@@ -50,7 +50,10 @@ public sealed partial class ProjectExplorer : W.Grid, IDisposable
         list.SelectionChanged+=async(_,_)=>await Safe(ShowDetails);
         list.MouseDoubleClick+=async(_,e)=>{if(RowAt(e.OriginalSource)!=null && !Editing) await Safe(OpenSelected);};
         WireInput();SetupEditing();
-        Add(tree,2,0);Add(Splitter(),2,1);Add(list,2,2);Add(Splitter(),2,3);
+        var navigation=new W.DockPanel();
+        var trashButton=Action("휴지통","WorkspaceAction",async(_,_)=>await Safe(OpenTrash));
+        W.DockPanel.SetDock(trashButton,W.Dock.Bottom);navigation.Children.Add(trashButton);navigation.Children.Add(tree);
+        Add(navigation,2,0);Add(Splitter(),2,1);Add(list,2,2);Add(Splitter(),2,3);
         details.Margin=new(12,0,0,0);inspector.Content=details;Add(inspector,2,4);
         Loaded+=(_,_)=>{
             connection.Visibility=workspace.HasDriveRoot&&!workspace.DriveConnected?SW.Visibility.Visible:SW.Visibility.Collapsed;

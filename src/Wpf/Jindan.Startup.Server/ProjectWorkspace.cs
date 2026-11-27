@@ -6,7 +6,7 @@ using Jindan.Infrastructure.Cloud;
 using Jindan.Infrastructure.Drive;
 namespace Jindan.Startup.Server;
 
-internal sealed class ProjectWorkspace(ProjectChoice choice, ProjectFile77 manifest, CloudReadService71 server, string user, string display, Func<bool> authorized) : IProjectWorkspace, IProjectDriveWrites, IProjectDriveEditing, IDriveListingProvider
+internal sealed class ProjectWorkspace(ProjectChoice choice, ProjectFile77 manifest, CloudReadService71 server, string user, string display, Func<bool> authorized) : IProjectWorkspace, IProjectDriveWrites, IProjectDriveEditing, IProjectTrash, IDriveListingProvider
 {
     // Each selected project has a separate root, token and reachable-file set.
     private readonly CloudReadService71 drive = new();
@@ -40,6 +40,11 @@ internal sealed class ProjectWorkspace(ProjectChoice choice, ProjectFile77 manif
     readonly System.Collections.Concurrent.ConcurrentDictionary<string,byte> primed = new();
     public string WorkCacheDirectory=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Deojon","Jindan","drive-work",user,
         Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(choice.Id+"\0"+manifest.Drive.RootFolderId))));
+    public IProjectTrash Trash=>this;
+    Task<IReadOnlyList<ProjectTrashItem>> IProjectTrash.ListAsync(CancellationToken ct){RequireSession();return drive.ProjectTrashAsync(ct);}
+    async Task<bool> IProjectTrash.RestoreAsync(string id,CancellationToken ct){
+        RequireSession();var moved=await drive.RestoreProjectItemAsync(id,ct);primed.Clear();return moved;
+    }
     public IProjectDriveEditing Editing=>this;
     public Task<DriveFileState> InspectAsync(string id,CancellationToken ct){RequireSession();return drive.InspectFileAsync(id,ct);}
     public Task MarkAsync(string id,string marker,bool release,CancellationToken ct){RequireSession();return drive.MarkFileAsync(id,marker,display,release,ct);}
@@ -88,7 +93,7 @@ internal sealed class ProjectWorkspace(ProjectChoice choice, ProjectFile77 manif
     public Task MoveAsync(string item,string? folder,CancellationToken ct) =>
         Change(()=>drive.MoveAsync(item,folder,ct),item,folder);
     public Task TrashAsync(string item,CancellationToken ct) =>
-        Change(()=>drive.TrashAsync(item,ct),item,null);
+        Change(()=>drive.TrashProjectAsync(item,display,ct),item,null);
     public Task UploadAsync(string? folder,string name,Stream input,IProgress<long>? progress,CancellationToken ct) =>
         Change(()=>drive.UploadAsync(folder,name,input,progress,ct),null,folder);
     public Task DownloadAsync(string file,Stream output,CancellationToken ct)

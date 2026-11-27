@@ -139,9 +139,10 @@ public sealed partial class CloudReadService71 : IProjectDriveWrites
         known.Remove(item); children.Remove(item);
     },ct);
 
-    public Task TrashAsync(string item,CancellationToken ct) => Mutate("drive.trash",0,async token => {
+    public Task TrashAsync(string item,CancellationToken ct) => TrashProjectAsync(item,"",ct);
+    public Task TrashProjectAsync(string item,string display,CancellationToken ct) => Mutate("drive.trash",0,async token => {
         await CheckTarget(item,false,token);
-        await Metadata(HttpMethod.Patch,FilesUrl+"/"+item+"?supportsAllDrives=true",new {trashed=true},token);
+        await Metadata(HttpMethod.Patch,FilesUrl+"/"+item+"?supportsAllDrives=true",new {trashed=true,appProperties=new Dictionary<string,string>{["jindanTrashRoot"]=Hash(driveRoot),["jindanTrashAt"]=DateTimeOffset.UtcNow.ToString("O"),["jindanTrashBy"]=display.Length<=24?display:""}},token);
         known.Remove(item); children.Remove(item);
     },ct);
 

@@ -12,6 +12,7 @@ public interface IProjectWorkspace : IDisposable
     Task ConnectAsync(string clientId, string clientSecret, CancellationToken ct);
     Task<IReadOnlyList<DriveEntry>> FilesAsync(string? folder, CancellationToken ct);
     string? WorkCacheDirectory => null;
+    IProjectTrash Trash => throw new NotSupportedException();
     IProjectDriveEditing Editing => throw new NotSupportedException();
     IProjectDriveWrites Writes => throw new NotSupportedException();
     Task<IReadOnlyList<DriveEntry>> RefreshFilesAsync(string? folder,CancellationToken ct) => FilesAsync(folder,ct);
