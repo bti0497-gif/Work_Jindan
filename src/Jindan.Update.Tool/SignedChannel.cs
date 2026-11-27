@@ -67,11 +67,11 @@ internal static class SignedChannel
     {
         var dir = Cache(root);
         using var gate = new FileStream(Path.Combine(dir,"delivery.lock"),FileMode.OpenOrCreate,FileAccess.Write,FileShare.None);
-        using var remote = fixture == null ? DiagnosticDriveUploader.OpenUpdateReader(root) : null;
-        var folder = fixture == null ? File.ReadAllText(Path.Combine(root,"config","update-folder.id")).Trim() : "";
+        using var remote = fixture == null ? DiagnosticDriveUploader.Open(root, readOnly: true) : null;
+        if (remote?.UpdateFolderId == "") return false; // Legacy service-account installs may only send logs.
         async Task ReadAsync(string name,Stream target,long limit)
         {
-            if (remote != null) { await remote.DownloadUpdateAsync(folder,name,target,limit,ct); return; }
+            if (remote != null) { await remote.DownloadUpdateAsync(name,target,limit,ct); return; }
             using var input = File.OpenRead(Path.Combine(fixture!,name));
             if(input.Length > limit) throw new InvalidDataException();
             await input.CopyToAsync(target,ct);
@@ -250,7 +250,7 @@ internal static class SignedChannel
             {
                 try
                 {
-                    if(fixture!=null || (File.Exists(Path.Combine(root,"config","diagnostic-drive.json")) && File.Exists(Path.Combine(root,"config","update-folder.id"))))
+                    if(fixture!=null || File.Exists(Path.Combine(root,"config","diagnostic-drive.json")))
                         await StageAsync(root,fixture,stopping.Token);
                     await Task.Delay(TimeSpan.FromMinutes(30),stopping.Token);
                 }

@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 import uuid
+import release_drive
 import xml.etree.ElementTree as ET
 import zipfile
 
@@ -210,7 +211,26 @@ def test_gate(studio, exported):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
+    import sys
+    if sys.argv[1:2] in (["drive-setup"], ["drive-check"]):
+        mode = sys.argv[1]
+        secret_dir = Path.home() / "JindanSecrets"
+        parser.add_argument("mode", choices=[mode])
+        parser.add_argument("--drive-config", type=Path, default=secret_dir / "diagnostic-drive.json")
+        if mode == "drive-setup":
+            parser.add_argument("--client-json", type=Path, required=True)
+        options = parser.parse_args()
+        if mode == "drive-setup":
+            if options.drive_config.resolve().parent != secret_dir.resolve():
+                parser.error("Keep the operational configuration in the user's JindanSecrets directory")
+            release_drive.setup(options.client_json, options.drive_config)
+            print("설정을 저장했습니다. 두 폴더를 옮긴 뒤 drive-check를 실행하세요.")
+        else:
+            release_drive.Drive(release_drive.load(options.drive_config)).check()
+            print("로그 및 업데이트 폴더 읽기 확인 완료")
+        return
     parser.add_argument("mode",choices=["installer","patch"])
+    parser.add_argument("--drive-config",type=Path,help="desktop OAuth configuration, never included in the payload")
     parser.add_argument("--studio",type=Path,default=HOST.parent/"jindan-report-studio")
     parser.add_argument("--out",type=Path,required=True)
     parser.add_argument("--public",type=Path,required=True)
@@ -219,6 +239,11 @@ def main():
     parser.add_argument("--publish-directory",type=Path,help="publisher's mounted 진단앱업데이트 directory")
     args=parser.parse_args()
     out=args.out.resolve(); studio=args.studio.resolve()
+    if args.drive_config and args.publish_directory:
+        parser.error("Choose OAuth publication or the shared-drive mount")
+    drive = release_drive.Drive(release_drive.load(args.drive_config)) if args.drive_config else None
+    if drive:
+        drive.check()
     if out.exists(): parser.error("--out must be new")
     if args.mode=="patch" and (not args.private or not args.previous): parser.error("patch requires --previous and --private")
     if args.private:
@@ -267,10 +292,13 @@ def main():
         cli=payload/"launcher/Jindan.Update.Tool.dll"
         run(["dotnet",cli,"sign-channel",unsigned,args.private,channel/"channel.json"])
         run(["dotnet",cli,"verify-channel",payload,channel/"channel.json"])
-        if args.publish_directory:
-            if not args.publish_directory.is_dir(): raise ValueError("Publication directory must already exist")
+        if args.publish_directory or drive:
+            if args.publish_directory and not args.publish_directory.is_dir(): raise ValueError("Publication directory must already exist")
             if input("표시한 패치를 게시하려면 게시 를 입력하세요: ").strip()!="게시": raise SystemExit("게시 취소")
-            publish(channel,args.publish_directory)
+            if drive:
+                drive.publish(channel)
+            else:
+                publish(channel,args.publish_directory)
     write(out/"release-state.json",dict(versions=versions,manifests=records,patches=patches,publicSha256=digest(args.public),
                                        contractHashes=contract_hashes(payload),studioContractHashes=studio_contract_hashes(payload),**QA))
 
