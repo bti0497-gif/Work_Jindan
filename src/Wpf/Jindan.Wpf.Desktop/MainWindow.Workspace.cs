@@ -30,7 +30,11 @@ public partial class MainWindow
     {
         WorkspaceHost.Children.Clear();
         if(workspace==null){WorkspaceHost.Children.Add(ProjectPanels.Text("프로젝트 연결 정보를 확인해 주세요."));return;}
-        WorkspaceHost.Children.Add(files ? (explorer??=new ProjectExplorer(workspace,App.Installation is {} installed?System.IO.Path.Combine(installed,"modules","engine-worker"):null)) :
+        if(files && explorer==null){
+            explorer=new ProjectExplorer(workspace,App.Installation is {} installed?System.IO.Path.Combine(installed,"modules","engine-worker"):null);
+            explorer.SendSource+=OpenReportSource;
+        }
+        WorkspaceHost.Children.Add(files ? explorer! :
             new ProjectOverview(workspace,new PersonalTaskSection(),new ProcessSection(),new ProjectGallery()));
     }
 }

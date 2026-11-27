@@ -152,6 +152,7 @@ public sealed partial class ProjectExplorer
         if(items.Length==0){Item("새 폴더","＋","Ctrl+Shift+N",NewFolder);Item("파일 올리기","↑","",PickUpload);Item("붙여넣기","▤","Ctrl+V",Paste);Item("동기화","⟳","F5",Refresh);}
         else{
             Item("열기","↗","Enter",OpenSelected,single);Item("내 PC에서 열기","▣","",()=>LocalOpen(items[0]),file);Item("웹에서 열기","◎","",WebOpen,file);
+            if(single && ReportDrivePicker.Accepts(items[0]))Item("보고서 스튜디오에서 열기","↗","",()=>Done(()=>SendSource?.Invoke(items[0])),SendSource!=null);
             menu.Items.Add(new W.Separator());
             Item("잘라내기","✂","Ctrl+X",()=>Done(()=>Remember(true)));Item("복사","▣","Ctrl+C",()=>Done(()=>Remember(false)));Item("붙여넣기","▤","Ctrl+V",Paste);
             Item("이름 바꾸기","✎","F2",()=>Done(BeginRename),single);Item("삭제 · 휴지통으로","×","Delete",Trash);

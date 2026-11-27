@@ -40,6 +40,12 @@ internal sealed class ProjectWorkspace(ProjectChoice choice, ProjectFile77 manif
     readonly System.Collections.Concurrent.ConcurrentDictionary<string,byte> primed = new();
     public string WorkCacheDirectory=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Deojon","Jindan","drive-work",user,
         Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(choice.Id+"\0"+manifest.Drive.RootFolderId))));
+    public async Task DownloadSourceAsync(string id,Stream target,long remaining,CancellationToken ct){
+        RequireSession();var before=await drive.InspectFileAsync(id,ct);
+        await drive.DownloadDriveAsync(id,target,ct,remaining);
+        var after=await drive.InspectFileAsync(id,ct);RequireSession();
+        if(before.Revision!=after.Revision)throw new CloudConnectionException("DRIVE_CONFLICT");
+    }
     public IProjectTrash Trash=>this;
     Task<IReadOnlyList<ProjectTrashItem>> IProjectTrash.ListAsync(CancellationToken ct){RequireSession();return drive.ProjectTrashAsync(ct);}
     async Task<bool> IProjectTrash.RestoreAsync(string id,CancellationToken ct){

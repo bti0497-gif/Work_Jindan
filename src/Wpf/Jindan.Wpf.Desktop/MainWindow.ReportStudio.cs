@@ -7,6 +7,16 @@ namespace Jindan.Fluent.Desktop;
 
 public partial class MainWindow
 {
+    ReportSourceBridge? sources;
+    Jindan.Contracts.Drive.DriveEntry? startingSource;
+    async void OpenReportSource(Jindan.Contracts.Drive.DriveEntry file){
+        if(sources!=null && studioLaunch!=null){
+            try{await sources.Stage([file],studioLaunch.Token);}
+            catch(Exception error){DiagnosticLog.Caught("host",error);MessageBox.Show(this,"원본을 전달하지 못했습니다. 연결 상태와 512MB 제한을 확인하세요.","보고서 스튜디오");}
+        }else if(studioLaunch==null && reportStudio==null){
+            startingSource=file;try{OpenReportStudio(this,new RoutedEventArgs());}finally{startingSource=null;}
+        }else MessageBox.Show(this,"스튜디오가 준비된 후 다시 선택하세요.","보고서 스튜디오");
+    }
     private StudioHost? reportStudio;
     private TaskCompletionSource? studioClosed;
     private CancellationTokenSource? studioLaunch;
@@ -44,6 +54,7 @@ public partial class MainWindow
     {
         if (starting || studioLaunch != null || reportStudio != null || !server.IsAuthenticated ||
             server.Member is not { } member || context.SelectedProject is not { } project) return;
+        var first=startingSource;
         using var launch = new CancellationTokenSource(); studioLaunch = launch; ReportStudioMenu.IsEnabled = false;
         var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         studioClosed = closed;
@@ -77,16 +88,20 @@ public partial class MainWindow
                 MessageBox.Show(this, "AI 구독을 확인하지 못했습니다. " + BasicMode, "보고서 스튜디오");
             }
             if (!Authorized()) return;
+            var bridge=workspace==null?null:new ReportSourceBridge(data,workspace,Authorized);
+            bridge?.Prepare();
+            if(first!=null && bridge!=null)await bridge.Stage([first],launch.Token);
             owned = await StartReportWithFilesAsync(runtime, entry,
                 new StudioContext(member.Id, project.Id, project.Name, package, node, data), Authorized, launch.Token);
-            reportStudio = owned;
+            reportStudio = owned;sources=bridge;
             if (!Authorized()) { owned.Dispose(); return; }
             // The studio runs beside the main window; the host stays usable while it is open.
             context.Trace("studio.open", "success");
             using var aiLifetime = CancellationTokenSource.CreateLinkedTokenSource(launch.Token);
             var agentService = ReportAiBridge.ServeAsync(owned.ProcessId, Authorized, connected ? agent : null, aiLifetime.Token);
+            var importService=bridge?.Serve(owned.ProcessId,token=>Jindan.Modules.Files.ReportDrivePicker.Pick(this,workspace!,token),aiLifetime.Token)??Task.CompletedTask;
             try { await owned.WaitForExitAsync(); }
-            finally { await aiLifetime.CancelAsync(); await agentService; }
+            finally { await aiLifetime.CancelAsync(); await Task.WhenAll(agentService,importService); }
             var reason = launch.IsCancellationRequested || context.ExitRequested ? "hostRequested" : owned.ExitCode switch
             {
                 0 => "userClosedWindow", 22 => "hostRequested", 20 => "parentPipeClosed", 21 => "sessionCancelled", 2 => "unhandledException", _ => "processTerminated"
@@ -112,7 +127,7 @@ public partial class MainWindow
         }
         finally
         {
-            owned?.Dispose(); if (ReferenceEquals(reportStudio, owned)) reportStudio = null;
+            sources=null;owned?.Dispose(); if (ReferenceEquals(reportStudio, owned)) reportStudio = null;
             if (ReferenceEquals(studioLaunch, launch)) studioLaunch = null;
             if (ReferenceEquals(studioClosed,closed)) studioClosed=null;
             closed.TrySetResult();

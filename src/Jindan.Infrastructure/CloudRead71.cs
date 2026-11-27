@@ -169,7 +169,8 @@ public sealed partial class CloudReadService71 : ICloudReadService
         Require(known.Count <= 20000, "CLOUD_LIST_LIMIT");
         return entries.Where(DriveBoundary.Visible).OrderByDescending(x => x.IsFolder).ThenBy(x => x.Name).ToArray();
     }
-    public async Task DownloadDriveAsync(string fileId, Stream destination, CancellationToken ct)
+    public Task DownloadDriveAsync(string fileId, Stream destination, CancellationToken ct)=>DownloadDriveAsync(fileId,destination,ct,long.MaxValue);
+    public async Task DownloadDriveAsync(string fileId, Stream destination, CancellationToken ct, long maximumBytes)
     {
         var lease=await Run("drive.download",token=>{
             Require(Status.DriveConnected,"GOOGLE_SIGN_IN_REQUIRED");
@@ -189,7 +190,7 @@ public sealed partial class CloudReadService71 : ICloudReadService
                 if(await Retry(response,attempt,token))continue;
                 Require(response.IsSuccessStatusCode,"DRIVE_DOWNLOAD_DENIED");
                 using var stream=await response.Content.ReadAsStreamAsync(token);
-                await CopyBounded(stream,destination,long.MaxValue,token);return;
+                await CopyBounded(stream,destination,maximumBytes,token);return;
             }
         }
     }

@@ -10,6 +10,7 @@ namespace Jindan.Modules.Files;
 public sealed partial class ProjectExplorer : W.Grid, IDisposable
 {
     readonly IProjectWorkspace workspace;
+    public event Action<DriveEntry>? SendSource;
     readonly string previewEngine;
     readonly W.TreeView tree=new();
     readonly W.ListView list=new(){SelectionMode=W.SelectionMode.Extended};
@@ -151,6 +152,7 @@ public sealed partial class ProjectExplorer : W.Grid, IDisposable
             if(file.ModifiedTime is {} time && time!=DateTimeOffset.UnixEpoch)details.Children.Add(Text($"수정일   {file.ModifiedTime?.ToLocalTime().ToString("yyyy-MM-dd HH:mm")??"정보 없음"}"));
             details.Children.Add(Text($"수정한 사람   {file.ModifiedBy??"정보 없음"}"));
             if(!file.IsFolder)details.Children.Add(Action("내 PC에서 열기","WorkspaceAction",async(_,_)=>await Safe(()=>LocalOpen(file))));
+            if(ReportDrivePicker.Accepts(file) && SendSource!=null) details.Children.Add(Action("보고서 스튜디오에서 열기","WorkspaceAction",(_,_)=>SendSource(file)));
             if(!file.IsFolder && working!=null){details.Children.Add(Action("버전 · 편집 상태","WorkspaceAction",async(_,_)=>await Safe(async()=>{
                 var state=await workspace.Editing.InspectAsync(file.Id,lifetime.Token);
                 SW.MessageBox.Show(Owner,$"현재 버전 {state.Revision}\n{EditStatus(file)}","파일 버전");})));
