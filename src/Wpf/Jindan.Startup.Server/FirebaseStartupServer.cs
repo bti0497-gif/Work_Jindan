@@ -51,7 +51,7 @@ public sealed class FirebaseStartupServer(CloudReadService71 cloud, ServerSettin
         if (!IsAuthenticated || choice.Id != manifest.Project.Id || manifest.Server.ProjectId != CurrentServerId)
             throw new CloudConnectionException("PROJECT_NOT_AVAILABLE");
         var actor = Member;
-        return new ProjectWorkspace(choice, manifest, cloud, () => IsAuthenticated && ReferenceEquals(Member, actor));
+        return new ProjectWorkspace(choice, manifest, cloud, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(actor!.Id))), () => IsAuthenticated && ReferenceEquals(Member, actor));
     }
     public void Disconnect() { Member = null; cloud.Disconnect(); }
     public async Task<ProjectFile77> ExportProjectFileAsync(string projectId, CancellationToken ct)

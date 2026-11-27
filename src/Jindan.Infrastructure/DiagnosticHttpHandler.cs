@@ -13,8 +13,9 @@ internal sealed class DiagnosticHttpHandler(HttpMessageHandler inner) : Delegati
         try
         {
             var response = await base.SendAsync(request, ct).ConfigureAwait(false);
-            DiagnosticLog.Write("cloud", "cloud.call", response.IsSuccessStatusCode ? "success" : "failure",
-                response.IsSuccessStatusCode ? null : "CLOUD_REQUEST_REJECTED",
+            var accepted=response.IsSuccessStatusCode || (int)response.StatusCode==308 && request.Method==HttpMethod.Put && request.RequestUri?.AbsolutePath.StartsWith("/upload/drive/",StringComparison.Ordinal)==true;
+            DiagnosticLog.Write("cloud", "cloud.call", accepted ? "success" : "failure",
+                accepted ? null : "CLOUD_REQUEST_REJECTED",
                 ctx: new() { ["httpStatus"] = (int)response.StatusCode }, elapsedMs: timer.ElapsedMilliseconds, assembly: GetType().Assembly);
             return response;
         }

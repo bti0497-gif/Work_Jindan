@@ -12,6 +12,7 @@ public static class DriveBoundary
     public static void Require(bool value, string code) { if (!value) throw new DriveBoundaryException(code); }
     public static void Id(string? id) => Require(id is { Length: > 0 and <= 160 } && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'), "DRIVE_ID");
     public static void Scope(DriveScope scope) { Id(scope.UserId); Id(scope.ProjectId); Id(scope.RootId); }
+    public static bool ProtectedFolder(string name) => new[] { ".system", "json", "resources", "resouces" }.Contains(name, StringComparer.OrdinalIgnoreCase);
     public static bool Visible(DriveEntry entry) => !new[] { ".system", "resources", "resouces" }.Contains(entry.Name, StringComparer.OrdinalIgnoreCase);
     public static void Entries(IReadOnlyList<DriveEntry> entries)
     {

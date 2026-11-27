@@ -11,7 +11,7 @@ using Jindan.Infrastructure.Drive;
 
 namespace Jindan.Infrastructure.Cloud;
 
-/// <summary>Explicit, session-only read connections. No inherited settings, cloud mutations or local CRUD impersonation.</summary>
+/// <summary>Session-only cloud connections. The project file workspace separately authorizes Drive mutations.</summary>
 public sealed partial class CloudReadService71 : ICloudReadService
 {
     readonly HttpClient http; readonly Func<Uri, Task> openBrowser; readonly Diagnostic71? log;
@@ -123,20 +123,20 @@ public sealed partial class CloudReadService71 : ICloudReadService
     }, ct);
     public Task ConnectDriveAsync(string clientId, string clientSecret, string rootId, CancellationToken ct) => Run("drive.connect", async token =>
     {
-        driveToken = ""; known.Clear(); children.Clear(); DriveBoundary.Id(rootId);
+        writeGranted = false; driveToken = ""; known.Clear(); children.Clear(); DriveBoundary.Id(rootId);
         Require(clientId.EndsWith(".apps.googleusercontent.com", StringComparison.Ordinal) && clientId.Length <= 256 && clientSecret.Length <= 512, "GOOGLE_DESKTOP_CLIENT_REQUIRED");
         var access = await AuthorizeGoogle(clientId, clientSecret, token); var bearer = Text(access, "access_token"); Require(bearer.Length > 0, "CLOUD_TOKEN_INVALID");
         var root = await JsonAsync("https://www.googleapis.com/drive/v3/files/" + Uri.EscapeDataString(rootId) + "?supportsAllDrives=true&fields=id,name,mimeType,trashed", bearer, null, token);
         Require(Text(root, "id") == rootId && Text(root, "mimeType") == DriveEntry.FolderMime && !root.GetProperty("trashed").GetBoolean(), "DRIVE_ROOT_INVALID");
-        token.ThrowIfCancellationRequested(); driveRoot = rootId; driveExpiry = Expiry(access); driveToken = bearer; known[rootId] = new(rootId, Text(root, "name"), DriveEntry.FolderMime); return true;
+        token.ThrowIfCancellationRequested(); writeGranted = Text(access,"scope").Split(' ').Contains(WriteScope); driveRoot = rootId; driveExpiry = Expiry(access); driveToken = bearer; driveClient = clientId; driveSecret = clientSecret; known[rootId] = new(rootId, Text(root, "name"), DriveEntry.FolderMime); return true;
     }, ct);
-    async Task<JsonElement> AuthorizeGoogle(string clientId, string clientSecret, CancellationToken ct)
+    async Task<JsonElement> AuthorizeGoogle(string clientId, string clientSecret, CancellationToken ct, string scope = "https://www.googleapis.com/auth/drive.readonly")
     {
         var reservation = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0); reservation.Start(); var port = ((IPEndPoint)reservation.LocalEndpoint).Port; reservation.Stop();
         using var listener = new HttpListener(); var redirect = $"http://127.0.0.1:{port}/callback/"; listener.Prefixes.Add(redirect); listener.Start();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct); timeout.CancelAfter(TimeSpan.FromMinutes(3));
         var verifier = Base64(RandomNumberGenerator.GetBytes(32)); var state = Base64(RandomNumberGenerator.GetBytes(32));
-        var parameters = new Dictionary<string, string> { ["client_id"] = clientId, ["redirect_uri"] = redirect, ["response_type"] = "code", ["scope"] = "https://www.googleapis.com/auth/drive.readonly", ["code_challenge_method"] = "S256", ["code_challenge"] = Base64(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))), ["state"] = state };
+        var parameters = new Dictionary<string, string> { ["client_id"] = clientId, ["redirect_uri"] = redirect, ["response_type"] = "code", ["scope"] = scope, ["code_challenge_method"] = "S256", ["code_challenge"] = Base64(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))), ["state"] = state };
         await openBrowser(new Uri("https://accounts.google.com/o/oauth2/v2/auth?" + Query(parameters)));
         while (true) {
             var callback = await listener.GetContextAsync().WaitAsync(timeout.Token); var query = callback.Request.QueryString;
@@ -148,7 +148,8 @@ public sealed partial class CloudReadService71 : ICloudReadService
             return await JsonAsync("https://oauth2.googleapis.com/token", null, new Dictionary<string, string> { ["client_id"] = clientId, ["client_secret"] = clientSecret, ["code"] = query["code"]!, ["code_verifier"] = verifier, ["redirect_uri"] = redirect, ["grant_type"] = "authorization_code" }, timeout.Token, true);
         }
     }
-    public Task<IReadOnlyList<DriveEntry>> ListDriveAsync(string? folderId, CancellationToken ct) => Run<IReadOnlyList<DriveEntry>>("drive.list", async token =>
+    public Task<IReadOnlyList<DriveEntry>> ListDriveAsync(string? folderId, CancellationToken ct) => Run("drive.list", token => ListDriveCore(folderId, token), ct);
+    async Task<IReadOnlyList<DriveEntry>> ListDriveCore(string? folderId, CancellationToken token)
     {
         Require(Status.DriveConnected, "GOOGLE_SIGN_IN_REQUIRED"); folderId ??= driveRoot;
         Require(known.TryGetValue(folderId, out var parent) && parent.IsFolder, "DRIVE_FOLDER_SCOPE"); DriveBoundary.Id(folderId);
@@ -167,13 +168,29 @@ public sealed partial class CloudReadService71 : ICloudReadService
         foreach (var stale in known.Keys.Where(id => !reachable.Contains(id)).ToArray()) { known.Remove(stale); children.Remove(stale); }
         Require(known.Count <= 20000, "CLOUD_LIST_LIMIT");
         return entries.Where(DriveBoundary.Visible).OrderByDescending(x => x.IsFolder).ThenBy(x => x.Name).ToArray();
-    }, ct);
-    public Task DownloadDriveAsync(string fileId, Stream destination, CancellationToken ct) => Run("drive.download", async token =>
+    }
+    public async Task DownloadDriveAsync(string fileId, Stream destination, CancellationToken ct)
     {
-        Require(Status.DriveConnected, "GOOGLE_SIGN_IN_REQUIRED"); Require(known.TryGetValue(fileId, out var entry) && !entry.IsFolder, "DRIVE_SELECTION_REQUIRED");
-        Require(!entry!.MimeType.StartsWith("application/vnd.google-apps.", StringComparison.Ordinal), "DRIVE_EXPORT_NOT_SUPPORTED");
-        using var request = new HttpRequestMessage(HttpMethod.Get, "https://www.googleapis.com/drive/v3/files/" + Uri.EscapeDataString(fileId) + "?alt=media&supportsAllDrives=true"); request.Headers.Authorization = new("Bearer", driveToken);
-        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token); Require(response.IsSuccessStatusCode, "DRIVE_DOWNLOAD_DENIED");
-        using var stream = await response.Content.ReadAsStreamAsync(token); await CopyBounded(stream, destination, 256L * 1024 * 1024, token); return true;
-    }, ct);
+        var lease=await Run("drive.download",token=>{
+            Require(Status.DriveConnected,"GOOGLE_SIGN_IN_REQUIRED");
+            Require(known.TryGetValue(fileId,out var entry) && !entry.IsFolder,"DRIVE_SELECTION_REQUIRED");
+            var export=ProjectFileNames.Export(entry!.MimeType);
+            Require(export!=null || !entry.MimeType.StartsWith("application/vnd.google-apps.",StringComparison.Ordinal),"DRIVE_EXPORT_NOT_SUPPORTED");
+            var url=FilesUrl+"/"+Uri.EscapeDataString(fileId)+(export is {} format?"/export?mimeType="+Uri.EscapeDataString(format.Mime):"?alt=media&supportsAllDrives=true");
+            return Task.FromResult((url,bearer:driveToken,stop:CancellationTokenSource.CreateLinkedTokenSource(ct,lifetime.Token,session.Token)));
+        },ct);
+        using(lease.stop)
+        {
+            var token=lease.stop.Token;
+            for(int attempt=0;;attempt++){
+                using var request=new HttpRequestMessage(HttpMethod.Get,lease.url);
+                request.Headers.Authorization=new("Bearer",lease.bearer);
+                using var response=await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token);
+                if(await Retry(response,attempt,token))continue;
+                Require(response.IsSuccessStatusCode,"DRIVE_DOWNLOAD_DENIED");
+                using var stream=await response.Content.ReadAsStreamAsync(token);
+                await CopyBounded(stream,destination,long.MaxValue,token);return;
+            }
+        }
+    }
 }
