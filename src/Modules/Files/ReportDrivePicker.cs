@@ -15,6 +15,7 @@ public static class ReportDrivePicker
         var path=new Stack<DriveEntry>();var status=new W.TextBlock();
         var bar=new W.StackPanel{Orientation=W.Orientation.Horizontal};
         var up=new W.Button{Content="위로"};var apply=new W.Button{Content="선택한 원본 가져오기",IsEnabled=false};
+        apply.ToolTip="한 번에 512MB까지 가져옵니다. 스튜디오 분석은 파일당 160MB까지 지원합니다.";
         var list=new W.ListBox{SelectionMode=W.SelectionMode.Extended,DisplayMemberPath="Name"};
         W.DockPanel.SetDock(bar,W.Dock.Top);bar.Children.Add(up);bar.Children.Add(apply);panel.Children.Add(bar);
         W.DockPanel.SetDock(status,W.Dock.Bottom);panel.Children.Add(status);panel.Children.Add(list);
@@ -23,7 +24,7 @@ public static class ReportDrivePicker
             list.IsEnabled=up.IsEnabled=apply.IsEnabled=false;
             try{var rows=await space.FilesAsync(path.TryPeek(out var parent)?parent.Id:null,stop.Token);
                 list.ItemsSource=rows.Where(e=>e.IsFolder || Accepts(e)).OrderByDescending(e=>e.IsFolder).ThenBy(e=>e.Name).ToArray();
-                status.Text=string.Join(" › ",path.Reverse().Select(e=>e.Name));}
+                status.Text=(path.Count==0?"프로젝트":string.Join(" › ",path.Reverse().Select(e=>e.Name)))+"  ·  가져오기 합계 512MB / 분석 파일당 160MB";}
             catch(OperationCanceledException) when(stop.IsCancellationRequested){}
             catch(Exception ex){DiagnosticLog.Caught("files",ex);list.ItemsSource=null;status.Text="프로젝트 폴더를 열지 못했습니다.";}
             finally{list.IsEnabled=true;up.IsEnabled=path.Count>0;}
