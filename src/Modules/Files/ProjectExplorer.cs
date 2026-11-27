@@ -35,37 +35,23 @@ public sealed partial class ProjectExplorer : W.Grid, IDisposable
     {
         this.previewEngine=previewEngine??Path.Combine(AppContext.BaseDirectory,"report-studio");
         this.workspace=workspace; Theme(this); Background=System.Windows.Media.Brushes.White; Margin=new SW.Thickness(12);
-        root=new(){Header=workspace.Project.Fields.GetValueOrDefault("title","프로젝트"),IsExpanded=true};
+        root=new(){HeaderTemplate=FolderTemplate(),Header=workspace.Project.Fields.GetValueOrDefault("title","프로젝트"),IsExpanded=true};
         tree.Items.Add(root);
         foreach(var height in new[]{SW.GridLength.Auto,SW.GridLength.Auto,new SW.GridLength(1,SW.GridUnitType.Star),SW.GridLength.Auto})
             RowDefinitions.Add(new(){Height=height});
-        foreach(var width in new[]{new SW.GridLength(180),new SW.GridLength(1,SW.GridUnitType.Star),new SW.GridLength(220)})
+        foreach(var width in new[]{new SW.GridLength(185),new SW.GridLength(4),new SW.GridLength(1,SW.GridUnitType.Star),new SW.GridLength(4),new SW.GridLength(235)})
             ColumnDefinitions.Add(new(){Width=width});
-        var bar=new W.WrapPanel();
-        W.Button Button(string title,Func<Task> act) {
-            var b=Action(title,"WorkspaceAction",async(_,_)=>await Safe(act));bar.Children.Add(b);return b;
-        }
-        Button("뒤로",()=>Done(()=>History(-1)));Button("앞으로",()=>Done(()=>History(1)));
-        Button("위로",()=>Done(Up)); Button("새 폴더",NewFolder);Button("파일 올리기",PickUpload);
-        Button("다운로드",PickDownload);Button("동기화",Refresh);
-        Button("보기 전환",()=>Done(()=>SetTiles(!tiles)));
-        connection=Button("드라이브 연결",async()=>{
-            if(await ConnectAsync(workspace,Owner,lifetime.Token)){connection!.Visibility=SW.Visibility.Collapsed;if(!root.IsSelected)Select(root);else await LoadFolder(root,true); }
-        });
-        bar.Children.Add(Text("  검색 "));bar.Children.Add(search);Add(bar,0,0,3);
-        Add(new W.ScrollViewer{Content=crumbs,HorizontalScrollBarVisibility=W.ScrollBarVisibility.Auto,VerticalScrollBarVisibility=W.ScrollBarVisibility.Disabled},1,0,3);
-        list.View=columns;
-        Column("이름","Name",250); Column("수정일","ModifiedTime",120); Column("크기","Size",88);
+        ColumnDefinitions[0].MinWidth=110;ColumnDefinitions[2].MinWidth=170;ColumnDefinitions[4].MinWidth=150;
+        connection=BuildChrome();list.View=columns;
+        Column("이름","Name",205);Column("수정한 날짜","ModifiedTime",132);Column("유형","Type",100);Column("크기","Size",78);
+        list.ItemContainerStyle=RowStyle();
         tree.SelectedItemChanged+=async(_,e)=>{if(e.NewValue is W.TreeViewItem folder && workspace.DriveConnected)await Safe(()=>LoadFolder(folder));};
         search.TextChanged+=(_,_)=>Filter();
         list.SelectionChanged+=async(_,_)=>await Safe(ShowDetails);
         list.MouseDoubleClick+=async(_,e)=>{if(RowAt(e.OriginalSource)!=null && !Editing) await Safe(OpenSelected);};
         WireInput();
-        Add(tree,2,0);Add(list,2,1);details.Margin=new SW.Thickness(14,0,0,0);
-        Add(new W.ScrollViewer{Content=details,VerticalScrollBarVisibility=W.ScrollBarVisibility.Auto},2,2);
-        var foot=new W.DockPanel();var cancel=Action("전송 취소","WorkspaceAction",(_,_)=>activeTransfer?.Cancel());
-        W.DockPanel.SetDock(cancel,W.Dock.Right);foot.Children.Add(cancel);
-        W.DockPanel.SetDock(transfer,W.Dock.Right);foot.Children.Add(transfer);foot.Children.Add(notice);Add(foot,3,0,3);
+        Add(tree,2,0);Add(Splitter(),2,1);Add(list,2,2);Add(Splitter(),2,3);
+        details.Margin=new(12,0,0,0);inspector.Content=details;Add(inspector,2,4);
         Loaded+=(_,_)=>{
             connection.Visibility=workspace.HasDriveRoot&&!workspace.DriveConnected?SW.Visibility.Visible:SW.Visibility.Collapsed;
             if(!workspace.DriveConnected)notice.Text=workspace.HasDriveRoot?"드라이브 연결을 선택하세요.":"프로젝트에 드라이브 폴더가 없습니다.";
@@ -90,16 +76,26 @@ public sealed partial class ProjectExplorer : W.Grid, IDisposable
         _=>"작업을 마치지 못했습니다. 연결과 항목 상태를 확인하세요."
     };
     void Column(string caption,string property,int width){
-        var h=new W.GridViewColumnHeader{Content=caption}; h.Click+=(_,_)=>{descending=sort==property&&!descending;sort=property;Filter();};
-        columns.Columns.Add(new(){Header=h,Width=width,DisplayMemberBinding=new System.Windows.Data.Binding(property){StringFormat=property=="ModifiedTime"?"{0:yyyy-MM-dd}":property=="Size"?"{0:N0}":null}});
+        var h=new W.GridViewColumnHeader{Content=caption,Tag=property};h.Click+=(_,_)=>ChangeSort(property);
+        var column=new W.GridViewColumn{Header=h,Width=width};
+        if(property=="Name")column.CellTemplate=ExplorerAppearance.FileTemplate(18,false,false);
+        else column.DisplayMemberBinding=ExplorerAppearance.Field(property switch{"Type"=>"type","ModifiedTime"=>"date",_=>"size"});
+        columns.Columns.Add(column);
+    }
+    static SW.DataTemplate FolderTemplate()=> (SW.DataTemplate)SW.Markup.XamlReader.Parse("<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><StackPanel Orientation='Horizontal'><TextBlock FontFamily='Segoe MDL2 Assets' Text='&#xE8B7;' Foreground='#A56B05' Margin='2,0,6,0'/><TextBlock Text='{Binding}'/></StackPanel></DataTemplate>");
+    static SW.Style RowStyle(){
+        var style=new SW.Style(typeof(W.ListViewItem));style.Setters.Add(new SW.Setter(W.Control.PaddingProperty,new SW.Thickness(3,4,3,4)));
+        foreach(var (prop,color) in new[]{(SW.UIElement.IsMouseOverProperty,"#ECF5FF"),(W.ListViewItem.IsSelectedProperty,"#CCE6FF")}){
+            var t=new SW.Trigger{Property=prop,Value=true};t.Setters.Add(new SW.Setter(W.Control.BackgroundProperty,new System.Windows.Media.BrushConverter().ConvertFromString(color)));style.Triggers.Add(t);}
+        return style;
     }
     void Filter(){
         var filtered=rows.Where(r=>r.Name.Contains(search.Text,StringComparison.CurrentCultureIgnoreCase));
         if(sort.Length>0){
-            Func<DriveEntry,IComparable?> key=sort switch {"Size"=>e=>e.Size,"ModifiedTime"=>e=>e.ModifiedTime,_=>e=>e.Name};
+            Func<DriveEntry,IComparable?> key=sort switch {"Type"=>e=>ExplorerAppearance.Description(e).Type,"Size"=>e=>e.Size,"ModifiedTime"=>e=>e.ModifiedTime,_=>e=>e.Name};
             filtered=descending?filtered.OrderByDescending(key):filtered.OrderBy(key);
         }
-        list.ItemsSource=filtered.ToArray();
+        list.ItemsSource=filtered.ToArray();UpdateChrome();
     }
     async Task LoadFolder(W.TreeViewItem folder,bool force=false){
         if(lifetime.IsCancellationRequested)return;
@@ -114,7 +110,7 @@ public sealed partial class ProjectExplorer : W.Grid, IDisposable
         try {
             var result=await (force?workspace.RefreshFilesAsync(folder.Tag as string,op.Token):workspace.FilesAsync(folder.Tag as string,op.Token)).WaitAsync(op.Token);
             op.Token.ThrowIfCancellationRequested();
-            rows=result;SyncTree(folder,rows);folder.IsExpanded=true;Filter();notice.Text=$"{rows.Count}개";Log("success",rows.Count);
+            rows=result;SyncTree(folder,rows);folder.IsExpanded=true;Filter();notice.Text="";Log("success",rows.Count);
         }catch(OperationCanceledException){Log("cancelled",code:"CANCELLED");throw;}
         catch(Exception error){Log("failure",code:error.Message);throw;}
         finally{if(listing==op)listing=null;}
@@ -125,7 +121,7 @@ public sealed partial class ProjectExplorer : W.Grid, IDisposable
             if(children.Remove((string)old.Tag,out var entry))old.Header=entry.Name;
             else folder.Items.Remove(old);
         }
-        foreach(var child in children.Values)folder.Items.Add(new W.TreeViewItem{Header=child.Name,Tag=child.Id});
+        foreach(var child in children.Values)folder.Items.Add(new W.TreeViewItem{HeaderTemplate=FolderTemplate(),Header=child.Name,Tag=child.Id});
     }
     void BuildPath(){
         crumbs.Children.Clear();var path=new Stack<W.TreeViewItem>();
@@ -143,17 +139,17 @@ public sealed partial class ProjectExplorer : W.Grid, IDisposable
     Task Refresh()=>current==null?Task.CompletedTask:LoadFolder(current,true);
     DriveEntry[] Selected()=>list.SelectedItems.OfType<DriveEntry>().ToArray();
     async Task ShowDetails(){
-        selection?.Cancel();details.Children.Clear();var selected=Selected();
+        UpdateChrome();selection?.Cancel();details.Children.Clear();if(pane=="")return;var selected=Selected();
         if(selected.Length!=1){if(selected.Length>1)details.Children.Add(Text($"{selected.Length}개 선택됨",18));return;}
         var file=selected[0];using var op=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);selection=op;
         try{
-            details.Children.Add(Text(file.Name,18));details.Children.Add(Text(file.IsFolder?"폴더":file.MimeType));
+            details.Children.Add(Text(file.Name,18));details.Children.Add(Text(ExplorerAppearance.Description(file).Type));
             if(!file.IsFolder)details.Children.Add(Text($"크기   {file.Size:N0} 바이트"));
-            details.Children.Add(Text($"수정일   {file.ModifiedTime?.ToLocalTime().ToString("yyyy-MM-dd HH:mm")??"정보 없음"}"));
+            if(file.ModifiedTime is {} time && time!=DateTimeOffset.UnixEpoch)details.Children.Add(Text($"수정일   {file.ModifiedTime?.ToLocalTime().ToString("yyyy-MM-dd HH:mm")??"정보 없음"}"));
             details.Children.Add(Text($"수정한 사람   {file.ModifiedBy??"정보 없음"}"));
             if(!file.IsFolder)details.Children.Add(Action("내 PC에서 열기","WorkspaceAction",async(_,_)=>await Safe(()=>LocalOpen(file))));
             var image=CanPreview(file)?await ImageAsync(workspace,file,520,op.Token):file.MimeType=="application/pdf"?await PdfFirstPage.Render(workspace,file,previewEngine,op.Token):null;
-            if(image!=null && !op.IsCancellationRequested)details.Children.Add(new W.Image{Source=image,MaxHeight=300});
+            if(!op.IsCancellationRequested)details.Children.Insert(0,new W.Image{Source=image??ExplorerAppearance.Description(file).Icon,MaxHeight=pane=="미리 보기 창"?480:205,Margin=new(0,8,0,8)});
         }catch(OperationCanceledException) when(op.IsCancellationRequested){}
         catch(Exception error){DiagnosticLog.Caught("files",error);if(!op.IsCancellationRequested)details.Children.Add(Text("미리보기를 열 수 없습니다."));}
         finally{if(selection==op)selection=null;}

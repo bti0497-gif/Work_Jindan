@@ -12,14 +12,14 @@ public sealed partial class ProjectExplorer
     CancellationTokenSource? activeTransfer;
     int pendingTransfers;
     async Task Queue(Func<CancellationToken,Task> operation){
-        pendingTransfers++; transfer.Text=$"전송 대기 {pendingTransfers}건";
+        cancelTransfer.Visibility=SW.Visibility.Visible;pendingTransfers++; transfer.Text=$"전송 대기 {pendingTransfers}건";
         try{
             await transfers.WaitAsync(lifetime.Token);
             try{
                 using var op=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
                 activeTransfer=op;await operation(op.Token);
             }finally{activeTransfer=null;transfers.Release();}
-        }finally{pendingTransfers--;transfer.Text=pendingTransfers==0?"":$"전송 대기 {pendingTransfers}건";}
+        }finally{pendingTransfers--;if(pendingTransfers==0)cancelTransfer.Visibility=SW.Visibility.Collapsed;transfer.Text=pendingTransfers==0?"":$"전송 대기 {pendingTransfers}건";}
     }
     Task PickUpload(){
         var picker=new Microsoft.Win32.OpenFileDialog{Multiselect=true,Title="올릴 파일 선택"};

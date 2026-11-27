@@ -30,7 +30,7 @@ public sealed partial class ProjectExplorer
         list.View=null;
         const string ns=" xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'";
         list.ItemsPanel=(W.ItemsPanelTemplate)SW.Markup.XamlReader.Parse("<ItemsPanelTemplate"+ns+"><WrapPanel/></ItemsPanelTemplate>");
-        list.ItemTemplate=(SW.DataTemplate)SW.Markup.XamlReader.Parse("<DataTemplate"+ns+"><StackPanel Width='114' Height='110'><Grid Height='68'><TextBlock FontSize='28' HorizontalAlignment='Center' VerticalAlignment='Center' Text='▤'/><Image Width='84' Height='66'/></Grid><TextBlock Text='{Binding Name}' TextAlignment='Center' TextWrapping='Wrap' TextTrimming='CharacterEllipsis'/></StackPanel></DataTemplate>");
+        list.ItemTemplate=ExplorerAppearance.FileTemplate(viewMode=="중간 아이콘"?38:viewMode=="목록"?18:66,true,viewMode!="목록");
         W.ScrollViewer.SetHorizontalScrollBarVisibility(list,W.ScrollBarVisibility.Disabled);
         ScheduleThumbnails();
     }
@@ -58,7 +58,7 @@ public sealed partial class ProjectExplorer
         }));
     }
     static W.Image? ChildImage(SW.DependencyObject element){
-        if(element is W.Image i)return i;
+        if(element is W.Image {Name:"Thumbnail"} i)return i;
         for(int n=0;n<M.VisualTreeHelper.GetChildrenCount(element);n++)
             if(ChildImage(M.VisualTreeHelper.GetChild(element,n)) is {} img)return img;
         return null;
@@ -68,6 +68,14 @@ public sealed partial class ProjectExplorer
         list.ItemContainerGenerator.StatusChanged+=(_,_)=>ScheduleThumbnails();
         list.AddHandler(I.Keyboard.PreviewKeyDownEvent,new I.KeyEventHandler(async(_,e)=>{
             if(Editing)return;
+            var key=e.Key==I.Key.System?e.SystemKey:e.Key;
+            Func<Task>? shortcut=(I.Keyboard.Modifiers,key) switch{
+                (I.ModifierKeys.Control,I.Key.C)=>()=>Done(()=>Remember(false)),(I.ModifierKeys.Control,I.Key.X)=>()=>Done(()=>Remember(true)),(I.ModifierKeys.Control,I.Key.V)=>Paste,
+                (I.ModifierKeys.Control|I.ModifierKeys.Shift,I.Key.N)=>NewFolder,(I.ModifierKeys.Control,I.Key.F) or (I.ModifierKeys.None,I.Key.F3)=>()=>Done(()=>{search.Focus();search.SelectAll();}),
+                (I.ModifierKeys.Alt,I.Key.Left)=>()=>Done(()=>History(-1)),(I.ModifierKeys.Alt,I.Key.Right)=>()=>Done(()=>History(1)),(I.ModifierKeys.Alt,I.Key.Up)=>()=>Done(Up),
+                (I.ModifierKeys.Alt,I.Key.P)=>()=>Done(()=>SetPane("미리 보기 창")),(I.ModifierKeys.Alt|I.ModifierKeys.Shift,I.Key.P)=>()=>Done(()=>SetPane("세부 정보 창")),
+                (I.ModifierKeys.None,I.Key.F5)=>Refresh,_=>null};
+            if(shortcut!=null){e.Handled=true;await Safe(shortcut);return;}
             if(e.Key==I.Key.A && I.Keyboard.Modifiers==I.ModifierKeys.Control){list.SelectAll();e.Handled=true;return;}
             Func<Task>? act=e.Key switch{
                 I.Key.Enter=>OpenSelected,I.Key.F2=>()=>Done(BeginRename),I.Key.Delete=>Trash,I.Key.Back=>()=>Done(Up),
@@ -100,24 +108,28 @@ public sealed partial class ProjectExplorer
                         row.IsSelected=area.IntersectsWith(new SW.Rect(row.TranslatePoint(new(),list),row.RenderSize));
             }else if(dragItems.Length>0){
                 var items=dragItems;dragItems=[];
-                SW.DragDrop.DoDragDrop(list,new SW.DataObject(dragFormat,items),SW.DragDropEffects.Move);
+                SW.DragDrop.DoDragDrop(list,new SW.DataObject(dragFormat,items),SW.DragDropEffects.Move|SW.DragDropEffects.Copy);DragHint(null,0,false);
             }
         };
         list.PreviewMouseLeftButtonUp+=(_,_)=>EndDrag(); list.LostMouseCapture+=(_,_)=>EndDrag();
         foreach(var surface in new W.Control[]{list,tree}){
             surface.AllowDrop=true;
             surface.PreviewDragOver+=(_,e)=>{
-                bool target=surface==list || Ancestor<W.TreeViewItem>(e.OriginalSource)!=null;
-                e.Effects=!target?SW.DragDropEffects.None:e.Data.GetDataPresent(dragFormat)?SW.DragDropEffects.Move:e.Data.GetDataPresent(SW.DataFormats.FileDrop)?SW.DragDropEffects.Copy:SW.DragDropEffects.None;e.Handled=true;
+                var over=RowAt(e.OriginalSource);var node=surface==tree?(SW.FrameworkElement?)Ancestor<W.TreeViewItem>(e.OriginalSource):over?.Content is DriveEntry{IsFolder:true}?over:null;
+                bool target=node!=null || surface==list && e.Data.GetDataPresent(SW.DataFormats.FileDrop);
+                bool copy=e.KeyStates.HasFlag(SW.DragDropKeyStates.ControlKey);
+                if(e.Data.GetData(dragFormat) is DriveEntry[] items && dragTarget!=node)DragHint(node,items.Length,copy);
+                e.Effects=!target?SW.DragDropEffects.None:e.Data.GetDataPresent(dragFormat)?(copy?SW.DragDropEffects.Copy:SW.DragDropEffects.Move):e.Data.GetDataPresent(SW.DataFormats.FileDrop)?SW.DragDropEffects.Copy:SW.DragDropEffects.None;e.Handled=true;
             };
+            surface.DragLeave+=(_,_)=>DragHint(null,0,false);
             surface.Drop+=async(_,e)=>{
-                e.Handled=true;
+                e.Handled=true;DragHint(null,0,false);
                 var target=surface==tree?Ancestor<W.TreeViewItem>(e.OriginalSource):null;
                 if(surface==tree && target==null)return;
                 var over=RowAt(e.OriginalSource)?.Content as DriveEntry;
                 var folder=surface==tree?target!.Tag as string:over is {IsFolder:true}?over.Id:Folder;
                 if(e.Data.GetData(dragFormat) is DriveEntry[] group && (surface==tree || over is {IsFolder:true}))
-                    await Safe(()=>Move(group,folder));
+                    await Safe(()=>e.KeyStates.HasFlag(SW.DragDropKeyStates.ControlKey)?CopyItems(group,folder):Move(group,folder));
                 else if(e.Data.GetData(SW.DataFormats.FileDrop) is string[] paths)await Safe(()=>Upload(paths,folder));
             };
         }
@@ -133,13 +145,18 @@ public sealed partial class ProjectExplorer
     }
     void Menu(W.ListViewItem? target,bool keyboard){
         var menu=new W.ContextMenu();
-        void Item(string title,Func<Task> act){
-            var item=new W.MenuItem{Header=title};item.Click+=async(_,_)=>await Safe(act);menu.Items.Add(item);
+        void Item(string title,string icon,string shortcut,Func<Task> act,bool enabled=true){
+            var item=new W.MenuItem{Header=title,Icon=Glyph(icon),InputGestureText=shortcut,IsEnabled=enabled};item.Click+=async(_,_)=>await Safe(act);menu.Items.Add(item);
         }
-        if(Selected().Length==0){Item("새 폴더",NewFolder);Item("파일 올리기",PickUpload);Item("동기화",Refresh);}
+        var items=Selected();bool single=items.Length==1,file=single&&!items[0].IsFolder;
+        if(items.Length==0){Item("새 폴더","＋","Ctrl+Shift+N",NewFolder);Item("파일 올리기","↑","",PickUpload);Item("붙여넣기","▤","Ctrl+V",Paste);Item("동기화","⟳","F5",Refresh);}
         else{
-            if(Selected().Length==1){Item("열기",OpenSelected);Item("이름 바꾸기",()=>Done(BeginRename));}
-            Item("다운로드",PickDownload);Item("삭제 · 휴지통으로",Trash);
+            Item("열기","↗","Enter",OpenSelected,single);Item("내 PC에서 열기","▣","",()=>LocalOpen(items[0]),file);Item("웹에서 열기","◎","",WebOpen,file);
+            menu.Items.Add(new W.Separator());
+            Item("잘라내기","✂","Ctrl+X",()=>Done(()=>Remember(true)));Item("복사","▣","Ctrl+C",()=>Done(()=>Remember(false)));Item("붙여넣기","▤","Ctrl+V",Paste);
+            Item("이름 바꾸기","✎","F2",()=>Done(BeginRename),single);Item("삭제 · 휴지통으로","×","Delete",Trash);
+            menu.Items.Add(new W.Separator());Item("다운로드","↓","",PickDownload);menu.Items.Add(new W.Separator());
+            Item("속성","ⓘ","",()=>Done(()=>{if(pane!="세부 정보 창")SetPane("세부 정보 창");}));
         }
         list.ContextMenu=menu;menu.PlacementTarget=target??(SW.UIElement)list;
         menu.Placement=keyboard?PlacementMode.Center:PlacementMode.MousePoint;menu.IsOpen=true;
@@ -149,6 +166,10 @@ public sealed partial class ProjectExplorer
             if(entry.IsFolder){var child=current?.Items.OfType<W.TreeViewItem>().FirstOrDefault(n=>Equals(n.Tag,entry.Id));if(child!=null)Select(child);}
             else System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://drive.google.com/open?id="+Uri.EscapeDataString(entry.Id)){UseShellExecute=true});
         }
+        return Task.CompletedTask;
+    }
+    Task WebOpen(){
+        if(Selected() is [var item] && !item.IsFolder)System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://drive.google.com/open?id="+Uri.EscapeDataString(item.Id)){UseShellExecute=true});
         return Task.CompletedTask;
     }
     void BeginRename(){
