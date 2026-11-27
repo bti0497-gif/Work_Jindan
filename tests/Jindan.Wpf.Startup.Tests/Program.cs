@@ -49,6 +49,11 @@ internal static class Program
         var rows = await server.ListProjectsAsync(default);
         Check(rows.Count == 1 && rows[0].Id == "existing-project", "existing project ID is retained and deleted rows are hidden");
         Check(rows[0].Name == "기존 환경시설 기술진단" && rows[0].StartDate == "2026-10-12", "legacy project fields map to separate columns");
+        var processes = await cloud.ReadProcessesAsync("existing-project", default);
+        Check(processes.Count==1 && processes[0].ProjectId=="existing-project" && processes[0].Fields["isCompleted"]=="true",
+            "process query uses the selected project and discards deleted or unrelated rows");
+        Check(await cloud.PersonalTaskCountAsync(new DateOnly(2026,11,27),default)==1,
+            "today's count requests only the signed-in person's tasks and ignores deleted entries");
         var id = Guid.NewGuid().ToString("N"); var input = new NewProject("신규 테스트", new(2026, 11, 9), new(2027, 1, 29), "synthetic only");
         fixture.LoseCommitResponse = true;
         try { await server.CreateProjectAsync(id, input, default); throw new Exception("expected lost response"); } catch (CloudConnectionException) { Check(fixture.Commits == 1, "server committed but response was lost"); }
@@ -95,6 +100,7 @@ internal static class Program
         var application = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         application.Resources = new ResourceDictionary { Source = new Uri("pack://application:,,,/Jindan.Wpf.Shared;component/CompactTheme.xaml") };
         Branding.ApplyAccent();
+        ProjectWorkspaceChecks.Run(Check,Output);
         using var server = new FakeServer();
         var context = new StartupUiContext(Path.Combine(Output, "ui-id.json")) { ConfirmExit = _ => false };
         var shell = new MainWindow(server, context, new StartupModuleLoader(AppContext.BaseDirectory));
@@ -212,6 +218,29 @@ internal static class Program
                         new { name = "projects/fixture-project/databases/(default)/documents/jindan_projects/deleted", fields = new { deleted = new { booleanValue = true } } }
                     };
                     rows.AddRange(created.Cast<object>()); response = new { documents = rows };
+                }
+                else if(path.EndsWith("/jindan_projects/existing-project")) response=new {fields=new {deleted=new{booleanValue=false}}};
+                else if(path.EndsWith("/documents:runQuery"))
+                {
+                    using var body=JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+                    var query=body.RootElement.GetProperty("structuredQuery");
+                    var where=query.GetProperty("where");
+                    if(query.GetProperty("from")[0].GetProperty("collectionId").GetString()=="jindan_processes")
+                    {
+                        var filter=where.GetProperty("fieldFilter");
+                        if(filter.GetProperty("field").GetProperty("fieldPath").GetString()!="projectId" ||
+                            filter.GetProperty("value").GetProperty("stringValue").GetString()!="existing-project") throw new Exception("unscoped query");
+                        object Row(string project,bool deleted)=>new{document=new{name="documents/process-1",fields=new{projectId=S(project),deleted=new{booleanValue=deleted},isCompleted=new{booleanValue=true},title=S("공정")}}};
+                        response=new[]{Row("existing-project",false),Row("existing-project",true),Row("other-project",false)};
+                    }
+                    else
+                    {
+                        var filters=where.GetProperty("compositeFilter").GetProperty("filters");
+                        if(filters[0].GetProperty("fieldFilter").GetProperty("value").GetProperty("stringValue").GetString()!="sample" ||
+                           filters[1].GetProperty("fieldFilter").GetProperty("value").GetProperty("stringValue").GetString()!="2026-11-27")
+                            throw new Exception("unscoped private task query");
+                        response=new[]{new{document=new{fields=new{deleted=new{booleanValue=false}}}},new{document=new{fields=new{deleted=new{booleanValue=true}}}}};
+                    }
                 }
                 else if (path.EndsWith("/documents:commit"))
                 {

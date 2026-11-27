@@ -21,45 +21,90 @@
       "jindan.core": {
         "type": "Project",
         "dependencies": {
-          "Jindan.Contracts": "[1.0.1, )"
+          "Jindan.Contracts": "[1.0.0, )"
+        }
+      },
+      "jindan.desktop.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Jindan.Contracts": "[1.0.0, )",
+          "Jindan.Core": "[1.0.0, )"
         }
       },
       "jindan.infrastructure": {
         "type": "Project",
         "dependencies": {
-          "Jindan.Contracts": "[1.0.1, )",
-          "Jindan.Core": "[1.1.0, )"
+          "Jindan.Contracts": "[1.0.0, )",
+          "Jindan.Core": "[1.0.0, )"
         }
       },
       "jindan.modulehost": {
         "type": "Project",
         "dependencies": {
-          "Jindan.Contracts": "[1.0.1, )"
+          "Jindan.Contracts": "[1.0.0, )"
+        }
+      },
+      "jindan.modules.dashboard": {
+        "type": "Project",
+        "dependencies": {
+          "Jindan.Core": "[1.0.0, )",
+          "Jindan.Desktop.Contracts": "[1.0.0, )",
+          "Jindan.Wpf.Shared": "[1.0.0, )"
+        }
+      },
+      "jindan.modules.files": {
+        "type": "Project",
+        "dependencies": {
+          "Jindan.Desktop.Contracts": "[1.0.0, )",
+          "Jindan.Infrastructure": "[1.0.0, )",
+          "Jindan.Wpf.Shared": "[1.0.0, )"
+        }
+      },
+      "jindan.modules.photos": {
+        "type": "Project",
+        "dependencies": {
+          "Jindan.Desktop.Contracts": "[1.0.0, )",
+          "Jindan.Wpf.Shared": "[1.0.0, )"
+        }
+      },
+      "jindan.modules.processes": {
+        "type": "Project",
+        "dependencies": {
+          "Jindan.Core": "[1.0.0, )",
+          "Jindan.Desktop.Contracts": "[1.0.0, )",
+          "Jindan.Wpf.Shared": "[1.0.0, )"
+        }
+      },
+      "jindan.modules.tasks": {
+        "type": "Project",
+        "dependencies": {
+          "Jindan.Desktop.Contracts": "[1.0.0, )",
+          "Jindan.Wpf.Shared": "[1.0.0, )"
         }
       },
       "jindan.startup": {
         "type": "Project",
         "dependencies": {
-          "Jindan.Contracts": "[1.0.1, )"
+          "Jindan.Contracts": "[1.0.0, )"
         }
       },
       "jindan.startup.server": {
         "type": "Project",
         "dependencies": {
-          "Jindan.Infrastructure": "[1.1.0, )",
-          "Jindan.Startup": "[1.1.0, )"
+          "Jindan.Infrastructure": "[1.0.0, )",
+          "Jindan.Startup": "[1.0.0, )"
         }
       },
       "jindan.update": {
         "type": "Project",
         "dependencies": {
-          "Jindan.ModuleHost": "[1.1.0, )"
+          "Jindan.ModuleHost": "[1.0.0, )"
         }
       },
       "jindan.wpf.shared": {
         "type": "Project",
         "dependencies": {
-          "Jindan.Startup": "[1.1.0, )",
+          "Jindan.Startup": "[1.0.0, )",
           "WPF-UI": "[4.3.0, )"
         }
       }

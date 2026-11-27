@@ -39,7 +39,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         if (starting) return;
         CloseReportStudio();
-        starting = true; MainMenu.IsEnabled = false; WorkspaceHost.Children.Clear(); context.SelectedProject = null; context.ProjectFile = null;
+        starting = true; MainMenu.IsEnabled = false; ClearWorkspace(); context.SelectedProject = null; context.ProjectFile = null;
         AppTitle.Title = Title = "더죤환경기술(주) · 기술진단팀";
         try
         {
@@ -57,6 +57,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 if (context.SelectedProject is null || !server.IsAuthenticated) { projectOnly = false; continue; }
                 MainMenu.IsEnabled = true;
                 AppTitle.Title = Title = $"더죤환경기술 · {context.SelectedProject.Name}";
+                OpenProjectWorkspace();
                 return;
             }
             Close();
@@ -92,7 +93,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 (project.Id == context.SelectedProject?.Id || ConfirmCloseReportStudio("다른 프로젝트를 열려면")))
             {
                 if (project.Id != context.SelectedProject?.Id) CloseReportStudio();
-                context.SelectedProject = project; context.ProjectFile = selection.ProjectFile; WorkspaceHost.Children.Clear();
+                context.SelectedProject = project; context.ProjectFile = selection.ProjectFile; OpenProjectWorkspace();
                 AppTitle.Title = Title = $"더죤환경기술 · {project.Name}";
             }
         }
@@ -106,11 +107,31 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (loginRequired) RunStartup();
     }
     void Logout(object sender, RoutedEventArgs e) { if (ConfirmCloseReportStudio("로그아웃하려면")) RunStartup(); }
+    bool awaitingStudioExit;
+    async Task FinishCloseAsync(Task studioExit)
+    {
+        try { await studioExit.WaitAsync(TimeSpan.FromSeconds(12)); }
+        catch (TimeoutException error) { DiagnosticLog.Caught("host",error); }
+        awaitingStudioExit=false;
+        Close();
+    }
     protected override void OnClosing(CancelEventArgs e)
     {
         // One question is enough: the studio warning already asks whether to exit.
+        if (awaitingStudioExit) { e.Cancel=true; base.OnClosing(e); return; }
         if (!context.ExitRequested && !(reportStudio != null ? ConfirmCloseReportStudio("본앱을 종료하려면") : context.ConfirmExit(this))) e.Cancel = true;
-        if (!e.Cancel) { context.ExitRequested = true; CloseReportStudio(); server.Disconnect(); }
+        if (!e.Cancel)
+        {
+            var pending = context.ExitRequested ? null : studioClosed?.Task;
+            context.ExitRequested = true;
+            CloseReportStudio();
+            if (pending is { IsCompleted:false })
+            {
+                awaitingStudioExit=true; e.Cancel=true;
+                _=FinishCloseAsync(pending);
+            }
+            else { ClearWorkspace(); server.Disconnect(); }
+        }
         base.OnClosing(e);
     }
 }

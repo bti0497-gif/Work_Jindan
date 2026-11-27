@@ -11,9 +11,9 @@
   </ui:TitleBar>
   <Border Grid.Row="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
    <Menu x:Name="MainMenu" IsEnabled="False" Padding="8,2" ItemContainerStyle="{StaticResource CompactMenuItem}" AutomationProperties.AutomationId="MainMenu">
-    <MenuItem Header="프로젝트"><MenuItem Header="프로젝트 열기…" Click="ChooseProject" /><MenuItem Header="프로젝트관리" IsEnabled="False" /><MenuItem Header="공정관리" IsEnabled="False" /></MenuItem>
+    <MenuItem Header="프로젝트"><MenuItem Header="프로젝트 대시보드" Click="OpenDashboard" /><MenuItem Header="프로젝트 열기…" Click="ChooseProject" /><MenuItem Header="프로젝트관리" IsEnabled="False" /><MenuItem Header="공정관리" IsEnabled="False" /></MenuItem>
     <MenuItem Header="파일관리">
-     <MenuItem Header="프로젝트 보고서 저장 폴더 지정…" Click="ChooseReportFolder" />
+     <MenuItem Header="드라이브 파일 탐색기" Click="OpenExplorer" /><MenuItem Header="프로젝트 보고서 저장 폴더 지정…" Click="ChooseReportFolder" />
      <MenuItem Header="프로젝트 보고서 저장 폴더 열기" Click="OpenReportFolder" />
     </MenuItem><MenuItem Header="할일관리" IsEnabled="False" />
     <MenuItem x:Name="ReportStudioMenu" Header="보고서 스튜디오" Click="OpenReportStudio" /><MenuItem Header="전체게시판" IsEnabled="False" />

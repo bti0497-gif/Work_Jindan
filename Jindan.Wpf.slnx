@@ -1,4 +1,15 @@
 <Solution>
+  <Project Path="src/Jindan.Contracts/Jindan.Contracts.csproj" />
+  <Project Path="src/Jindan.Core/Jindan.Core.csproj" />
+  <Project Path="src/Jindan.Infrastructure/Jindan.Infrastructure.csproj" />
+  <Project Path="src/Jindan.ModuleHost/Jindan.ModuleHost.csproj" />
+  <Project Path="src/Jindan.Update/Jindan.Update.csproj" />
+  <Project Path="src/Jindan.Desktop.Contracts/Jindan.Desktop.Contracts.csproj" />
+  <Project Path="src/Modules/Dashboard/Jindan.Modules.Dashboard.csproj" />
+  <Project Path="src/Modules/Processes/Jindan.Modules.Processes.csproj" />
+  <Project Path="src/Modules/Photos/Jindan.Modules.Photos.csproj" />
+  <Project Path="src/Modules/Tasks/Jindan.Modules.Tasks.csproj" />
+  <Project Path="src/Modules/Files/Jindan.Modules.Files.csproj" />
   <Project Path="src/Wpf/Jindan.Wpf.Desktop/Jindan.Wpf.Desktop.csproj" />
   <Project Path="src/Wpf/Jindan.Wpf.Login/Jindan.Wpf.Login.csproj" />
   <Project Path="src/Wpf/Jindan.Wpf.Projects/Jindan.Wpf.Projects.csproj" />
