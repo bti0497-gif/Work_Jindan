@@ -1,0 +1,5 @@
+<Project>
+  <ItemGroup Condition="'$(OutputType)' == 'Exe' Or '$(OutputType)' == 'WinExe'">
+    <Compile Include="$(MSBuildThisFileDirectory)DiagnosticTestScope.inc" Link="DiagnosticTestScope.cs" />
+  </ItemGroup>
+</Project>

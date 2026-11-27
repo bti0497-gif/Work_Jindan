@@ -8,7 +8,8 @@ namespace Jindan.Contracts;
 public static class DiagnosticLog
 {
     public const string App = "host";
-    public static string DirectoryPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Deojon", "Jindan", "diagnostics");
+    public static string? TestRoot => Environment.GetEnvironmentVariable("JINDAN_TEST_DIAGNOSTICS");
+    public static string DirectoryPath => TestRoot ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Deojon", "Jindan", "diagnostics");
     public static Guid RunId { get; private set; } = Guid.NewGuid();
     private static readonly object Gate = new();
     private static readonly Queue<object> Recent = new(200);
