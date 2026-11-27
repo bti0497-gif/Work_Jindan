@@ -18,14 +18,17 @@ internal static partial class ProjectWorkspaceChecks
     {
         public string WorkCacheDirectory {get;}=Directory.CreateTempSubdirectory("Jindan-Work-Test-").FullName;
         internal byte[] Image=[],Remote=Pdf();
-        internal int Revision=1,WritesCount,Uploads;internal string? CopiedTo;
+        internal int Revision=1,WritesCount,Uploads;internal string? CopiedTo;internal string EditorMarker="";
         public IProjectDriveEditing Editing=>this;
         public IProjectTrash Trash=>this;
         public Task<IReadOnlyList<ProjectTrashItem>> ListAsync(CancellationToken ct)=>Task.FromResult<IReadOnlyList<ProjectTrashItem>>([new(new("trash","이전 측정표.xlsx","application/octet-stream"),"시험 사용자",DateTimeOffset.Now)]);
         public Task<bool> RestoreAsync(string id,CancellationToken ct)=>Task.FromResult(false);
         public Task<IReadOnlyList<DriveVersion>> VersionsAsync(string id,CancellationToken ct)=>Task.FromResult<IReadOnlyList<DriveVersion>>([new(Revision.ToString(),null,Remote.Length)]);
-        public Task<DriveFileState> InspectAsync(string id,CancellationToken ct)=>Task.FromResult(new DriveFileState(Revision.ToString(),"","root","","",null));
-        public Task MarkAsync(string id,string marker,bool release,CancellationToken ct)=>Task.CompletedTask;
+        public Task<DriveFileState> InspectAsync(string id,CancellationToken ct)=>Task.FromResult(new DriveFileState(Revision.ToString(),"","root","시험 사용자",EditorMarker,DateTimeOffset.UtcNow));
+        public Task MarkAsync(string id,string marker,bool release,CancellationToken ct){
+            if(EditorMarker=="" || EditorMarker==marker)EditorMarker=release?"":marker;
+            return Task.CompletedTask;
+        }
         public async Task<DriveFileState> UpdateContentAsync(string id,string expected,Stream input,CancellationToken ct){
             if(expected!=Revision.ToString())throw new InvalidOperationException("stale revision");
             using var buffer=new MemoryStream();await input.CopyToAsync(buffer,ct);Remote=buffer.ToArray();WritesCount++;Revision++;return await InspectAsync(id,ct);

@@ -35,7 +35,8 @@ internal static partial class ProjectWorkspaceChecks
                 dc.DrawImage(baseImage,new Rect(0,0,baseImage.Width,baseImage.Height));
                 if(overlay!=null){
                     var pos=explorer.PointFromScreen(overlay.PointToScreen(new Point()));
-                    dc.DrawImage(Frame(overlay),new Rect(pos,overlay.RenderSize));
+                    var popupImage=Frame(overlay);
+                    dc.DrawImage(popupImage,new Rect(Math.Round(pos.X),Math.Round(pos.Y),popupImage.PixelWidth,popupImage.PixelHeight));
                 }
             }
             var pixels=new RenderTargetBitmap(baseImage.PixelWidth,baseImage.PixelHeight,96,96,PixelFormats.Pbgra32);pixels.Render(visual);
@@ -130,7 +131,7 @@ internal static partial class ProjectWorkspaceChecks
         Age();int prompts=0;Wait(restart.Recover(_=>{prompts++;return false;},default));Wait(restart.Clean(default));
         check(prompts==1 && File.ReadAllText(file)=="pending","declined recovery and cleanup preserve unpublished changes");
         Wait(restart.Recover(_=>true,default));check(fixture.WritesCount==2 && System.Text.Encoding.UTF8.GetString(fixture.Remote)=="pending","approved recovery after restart publishes pending version");
-        Wait(restart.Close(default));restart.Dispose();Age();Wait(restart.Clean(default));check(!File.Exists(file),"aged clean payload removed only after hash verification");
+        Wait(restart.Close(default));check(fixture.EditorMarker=="","recovery releases the crashed editor's own advisory marker");restart.Dispose();Age();Wait(restart.Clean(default));check(!File.Exists(file),"aged clean payload removed only after hash verification");
         fixture.Remote=Fixture.Pdf();
         var session=Directory.CreateTempSubdirectory("Jindan-Source-Test-").FullName;
         var bridge=new Jindan.Fluent.Desktop.ReportSourceBridge(session,fixture,()=>true);bridge.Prepare();

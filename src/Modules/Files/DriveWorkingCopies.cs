@@ -11,7 +11,7 @@ namespace Jindan.Modules.Files;
 internal enum ConflictChoice { Later,Separate,Latest,Overwrite }
 internal sealed class DriveWorkingCopies(IProjectWorkspace workspace,Action<string,string> changed,Func<DriveEntry,DriveFileState,ConflictChoice> conflict,Action<string>? reopen=null) : IDisposable
 {
-    internal sealed record Journal(DriveEntry Entry,string Name,string Revision,string Parent,string SavedHash,DateTimeOffset LastUsed);
+    internal sealed record Journal(DriveEntry Entry,string Name,string Revision,string Parent,string SavedHash,DateTimeOffset LastUsed){public string? EditorMarker {get;init;}}
     sealed class Copy(string dir,FileStream lease,Journal journal,FileSystemWatcher watcher):IDisposable{
         public Journal Record=journal;
         public readonly string Directory=dir;
@@ -84,7 +84,9 @@ internal sealed class DriveWorkingCopies(IProjectWorkspace workspace,Action<stri
             try{
                 Journal? record=File.Exists(Path.Combine(dir,"journal.json"))?Read(dir):null;
                 var remote=await workspace.Editing.InspectAsync(entry.Id,ct);
-                if(remote.OtherEditor(marker,DateTimeOffset.UtcNow))other(remote.Editor);
+                // The per-file lease proves the previous process has released this journal.
+                var sessionMarker=Guid.TryParseExact(record?.EditorMarker,"N",out var previousMarker)?previousMarker.ToString("N"):marker;
+                if(remote.OtherEditor(sessionMarker,DateTimeOffset.UtcNow))other(remote.Editor);
                 var local=Path.Combine(dir,"content",record?.Name??safeName);bool clean=false;
                 if(record!=null){await using var input=Input(local);clean=await Hash(input,ct)==record.SavedHash;}
                 if(record==null || clean && remote.Revision!=record.Revision){
@@ -106,7 +108,8 @@ internal sealed class DriveWorkingCopies(IProjectWorkspace workspace,Action<stri
                         }
                     }finally{File.Delete(tmp);}
                 }
-                await workspace.Editing.MarkAsync(entry.Id,marker,false,ct);
+                record=record! with{EditorMarker=sessionMarker,LastUsed=DateTimeOffset.UtcNow};Save(dir,record);
+                await workspace.Editing.MarkAsync(entry.Id,sessionMarker,false,ct);
                 var c=Watch(dir,lease,record!);if(!clean)lock(times)c.Due=DateTimeOffset.UtcNow;
                 return c.FilePath;
             }catch{lease.Dispose();throw;}
@@ -189,12 +192,12 @@ internal sealed class DriveWorkingCopies(IProjectWorkspace workspace,Action<stri
         try{
             if(!active.TryGetValue(id,out var copy))return true;
             if(!await Sync(copy,true,ct))return false;
-            await workspace.Editing.MarkAsync(id,marker,true,ct);active.Remove(id);copy.Dispose();changed(id,"");return true;
+            await workspace.Editing.MarkAsync(id,copy.Record.EditorMarker!,true,ct);active.Remove(id);copy.Dispose();changed(id,"");return true;
         }finally{gate.Release();}
     }
     public async Task<bool> Close(CancellationToken ct){
         if(!await Flush(true,true,ct))return false;
-        foreach(var c in active.Values)await workspace.Editing.MarkAsync(c.Record.Entry.Id,marker,true,ct);
+        foreach(var c in active.Values)await workspace.Editing.MarkAsync(c.Record.Entry.Id,c.Record.EditorMarker!,true,ct);
         return true;
     }
     public long CacheBytes()=>Directory.Exists(Root)?new DirectoryInfo(Root).EnumerateFiles("*",new EnumerationOptions{RecurseSubdirectories=true,AttributesToSkip=FileAttributes.ReparsePoint}).Sum(f=>f.Length):0;
