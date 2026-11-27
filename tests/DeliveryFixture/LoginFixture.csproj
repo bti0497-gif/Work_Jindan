@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><UseWPF>true</UseWPF><AssemblyName>Jindan.Wpf.Login</AssemblyName></PropertyGroup>
+  <PropertyGroup Condition="'$(FixtureVersion)' != ''"><Version>$(FixtureVersion)</Version><AssemblyVersion>$(FixtureVersion)</AssemblyVersion><FileVersion>$(FixtureVersion)</FileVersion></PropertyGroup>
+  <PropertyGroup Condition="'$(BrokenModuleHealth)' == 'true'"><DefineConstants>$(DefineConstants);BROKEN_MODULE_HEALTH</DefineConstants></PropertyGroup>
+  <ItemGroup><ProjectReference GlobalPropertiesToRemove="Version;AssemblyVersion;FileVersion" Include="../../src/Wpf/Jindan.Wpf.Shared/Jindan.Wpf.Shared.csproj" /></ItemGroup>
+</Project>

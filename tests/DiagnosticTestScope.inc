@@ -10,7 +10,7 @@ internal static class DiagnosticTestScope
             Environment.SetEnvironmentVariable("JINDAN_TEST_DIAGNOSTICS", Directory.CreateTempSubdirectory("jindan-test-").FullName);
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var folders = new[] { Path.Combine(appData,"Deojon","Jindan","diagnostics"), Path.Combine(appData,"ReportStudio","logs"), Path.Combine(appData,"Deojon","Jindan","Wpf","diagnostics") };
-        string[] Snapshot() => folders.Where(Directory.Exists).SelectMany(f => Directory.GetFiles(f,"*.jsonl")).Order()
+        string[] Snapshot() => folders.Where(Directory.Exists).SelectMany(f => Directory.EnumerateFiles(f, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint })).Order()
             .Select(p => p + ":" + new FileInfo(p).Length + ":" + File.GetLastWriteTimeUtc(p).Ticks).ToArray();
         var before = Snapshot();
         Verify = () => {
