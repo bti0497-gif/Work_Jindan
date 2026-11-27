@@ -169,8 +169,10 @@ public sealed partial class ProjectExplorer
         }
     }
     Task WebOpen(){
-        if(Selected() is [var item] && !item.IsFolder)System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://drive.google.com/open?id="+Uri.EscapeDataString(item.Id)){UseShellExecute=true});
+        if(Selected() is [var item] && !item.IsFolder)OpenWebItem(item);
         return Task.CompletedTask;
+    }
+    static void OpenWebItem(DriveEntry item){System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://drive.google.com/open?id="+Uri.EscapeDataString(item.Id)){UseShellExecute=true});
     }
     void BeginRename(){
         if(Selected() is not [var item] || list.ItemContainerGenerator.ContainerFromItem(item) is not W.ListViewItem row)return;

@@ -32,7 +32,7 @@ public sealed partial class CloudReadService71 : IProjectDriveWrites
     }
 
     // Re-read the complete parent chain before mutation: a previously listed folder can have moved.
-    async Task<(string Parent, bool Folder)> CheckTarget(string id, bool destination, CancellationToken ct, string? moving = null,bool requireListed=true)
+    async Task<(string Parent, bool Folder)> CheckTarget(string id, bool destination, CancellationToken ct, string? moving = null,bool requireListed=true,bool allowTrashedParents=false)
     {
         DriveBoundary.Id(id);
         Require(!requireListed || known.ContainsKey(id), "DRIVE_FOLDER_SCOPE");
@@ -45,7 +45,7 @@ public sealed partial class CloudReadService71 : IProjectDriveWrites
             DriveBoundary.Id(current);
             Require(current != moving && seen.Add(current), "DRIVE_MOVE_INVALID");
             var item = await JsonAsync(FilesUrl + "/" + current + "?supportsAllDrives=true&fields=id,name,parents,mimeType,trashed", driveToken,null,ct);
-            Require(Text(item,"id") == current && !item.GetProperty("trashed").GetBoolean(), "DRIVE_FOLDER_SCOPE");
+            Require(Text(item,"id") == current && (!item.GetProperty("trashed").GetBoolean() || allowTrashedParents && current!=driveRoot), "DRIVE_FOLDER_SCOPE");
             bool isFolder = Text(item,"mimeType") == DriveEntry.FolderMime;
             Require(!isFolder || current == driveRoot || !DriveBoundary.ProtectedFolder(Text(item,"name")), "DRIVE_PROTECTED");
             if (current == id) { folder = isFolder; Require(!destination || isFolder,"DRIVE_FOLDER_SCOPE"); }
@@ -157,20 +157,23 @@ public sealed partial class CloudReadService71 : IProjectDriveWrites
             using(lease.stop)await UploadSession(lease.folder,name,source,progress,lease.bearer,lease.stop.Token);
         });
 
-    async Task UploadSession(string folder,string name,Stream source,IProgress<long>? progress,string bearer,CancellationToken ct)
+    async Task<DriveFileState?> UploadSession(string folder,string name,Stream source,IProgress<long>? progress,string bearer,CancellationToken ct,string? updateId=null,string? etag=null)
     {
-        const string start="https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true";
+        var start="https://www.googleapis.com/upload/drive/v3/files"+(updateId==null?"":"/"+updateId)+"?uploadType=resumable&supportsAllDrives=true"+(updateId==null?"":"&fields="+StateFields);
         long length=source.Length;
         Uri? sessionUri=null;
         for(int attempt=0; sessionUri==null; attempt++)
         {
-            using var request=new HttpRequestMessage(HttpMethod.Post,start){Content=JsonContent.Create(new {name,parents=new[]{folder}})};
+            using var request=new HttpRequestMessage(updateId==null?HttpMethod.Post:HttpMethod.Patch,start){
+                Content=updateId==null?JsonContent.Create(new {name,parents=new[]{folder}}):JsonContent.Create(new Dictionary<string,string>())};
+            if(etag!=null)request.Headers.TryAddWithoutValidation("If-Match",etag);
             request.Headers.Authorization=new("Bearer",bearer);
             request.Headers.Add("X-Upload-Content-Length",length.ToString(System.Globalization.CultureInfo.InvariantCulture));
             request.Headers.Add("X-Upload-Content-Type","application/octet-stream");
             try
             {
                 using var response=await http.SendAsync(request,ct);
+                Require(response.StatusCode!=HttpStatusCode.PreconditionFailed,"DRIVE_CONFLICT");
                 if (await Retry(response,attempt,ct)) continue;
                 Require(response.IsSuccessStatusCode,Failure(response));
                 sessionUri=response.Headers.Location;
@@ -188,15 +191,21 @@ public sealed partial class CloudReadService71 : IProjectDriveWrites
             source.Position=offset;
             if(count>0) await source.ReadExactlyAsync(buffer.AsMemory(0,count),ct);
             using var req=new HttpRequestMessage(HttpMethod.Put,sessionUri){Content=new ByteArrayContent(buffer,0,count)};
-            req.Headers.Authorization=new("Bearer",bearer);
+            req.Headers.Authorization=new("Bearer",bearer);if(etag!=null)req.Headers.TryAddWithoutValidation("If-Match",etag);
             req.Content.Headers.ContentType=new("application/octet-stream");
             if(count>0) req.Content.Headers.ContentRange=new ContentRangeHeaderValue(offset,offset+count-1,length);
             else if(probe) req.Content.Headers.ContentRange=new ContentRangeHeaderValue(length);
             try
             {
                 using var response=await http.SendAsync(req,ct);
+                Require(response.StatusCode!=HttpStatusCode.PreconditionFailed,"DRIVE_CONFLICT");
                 if(await Retry(response,failures,ct)) { failures++; probe=true; continue; }
-                if(response.IsSuccessStatusCode){Require(probe || offset+count==length,"DRIVE_UPLOAD_FAILED");progress?.Report(length);return;}
+                if(response.IsSuccessStatusCode){
+                    Require(probe || offset+count==length,"DRIVE_UPLOAD_FAILED");progress?.Report(length);
+                    if(updateId==null)return null;
+                    using var json=JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));
+                    return FileState(json.RootElement);
+                }
                 Require((int)response.StatusCode==308,Failure(response));
                 var acknowledged=0L;
                 if(response.Headers.TryGetValues("Range",out var ranges)){

@@ -9,7 +9,7 @@ using Jindan.Infrastructure.Drive;
 namespace Jindan.Modules.Files;
 
 internal enum ConflictChoice { Later,Separate,Latest,Overwrite }
-internal sealed class DriveWorkingCopies(IProjectWorkspace workspace,Action<string,string> changed,Func<DriveEntry,DriveFileState,ConflictChoice> conflict) : IDisposable
+internal sealed class DriveWorkingCopies(IProjectWorkspace workspace,Action<string,string> changed,Func<DriveEntry,DriveFileState,ConflictChoice> conflict,Action<string>? reopen=null) : IDisposable
 {
     internal sealed record Journal(DriveEntry Entry,string Name,string Revision,string Parent,string SavedHash,DateTimeOffset LastUsed);
     sealed class Copy(string dir,FileStream lease,Journal journal,FileSystemWatcher watcher):IDisposable{
@@ -28,7 +28,23 @@ internal sealed class DriveWorkingCopies(IProjectWorkspace workspace,Action<stri
     static string Key(string id)=>Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(id)));
     internal string Status(string id)=>active.TryGetValue(id,out var c)?c.Status:"";
     static async Task<string> Hash(Stream file,CancellationToken ct){file.Position=0;var hash=Convert.ToHexStringLower(await SHA256.HashDataAsync(file,ct));file.Position=0;return hash;}
-    static FileStream Input(string path)=>new(path,FileMode.Open,FileAccess.Read,FileShare.Read);
+    static FileStream Input(string path){DriveBoundary.LocalPath(path);return new(path,FileMode.Open,FileAccess.Read,FileShare.Read);}
+    static async Task<FileStream> StableReader(Copy c,CancellationToken ct){
+        try{return Input(c.FilePath);}
+        catch(IOException){
+            // Office can leave a writer handle open across saves. Upload an immutable, verified snapshot.
+            DriveBoundary.LocalPath(c.FilePath);
+            var temp=Path.Combine(c.Directory,Guid.NewGuid().ToString("N")+".part");
+            var snapshot=new FileStream(temp,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.Read,81920,FileOptions.DeleteOnClose|FileOptions.Asynchronous);
+            try{
+                static FileStream Shared(string path)=>new(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
+                await using(var open=Shared(c.FilePath))await open.CopyToAsync(snapshot,ct);
+                await using var verify=Shared(c.FilePath);
+                if(await Hash(snapshot,ct)!=await Hash(verify,ct))throw new IOException("Unstable working copy.");
+                return snapshot;
+            }catch{await snapshot.DisposeAsync();throw;}
+        }
+    }
     void State(Copy c,string value){if(c.Status!=value){c.Status=value;changed(c.Record.Entry.Id,value);}}
     static void Save(string dir,Journal journal){
         var path=Path.Combine(dir,"journal.json");var temp=path+".next";
@@ -75,10 +91,19 @@ internal sealed class DriveWorkingCopies(IProjectWorkspace workspace,Action<stri
                     var tmp=Path.Combine(dir,Guid.NewGuid().ToString("N")+".part");
                     try{
                         var update=await Fetch(entry,tmp,ct);
-                        if(record==null && File.Exists(local))throw new IOException();
-                        File.Move(tmp,local,record!=null);
-                        File.WriteAllText(local+":Zone.Identifier","[ZoneTransfer]\r\nZoneId=3\r\n");
-                        record=new(entry,Path.GetFileName(local),update.State.Revision,update.State.Parent,update.Hash,DateTimeOffset.UtcNow);Save(dir,record);
+                        // A still-open Office window may have saved while the remote version downloaded.
+                        if(record!=null){using var check=Input(local);clean=await Hash(check,ct)==record.SavedHash;}
+                        if(record==null || clean){
+                            if(record==null)File.Move(tmp,local);
+                            else{
+                                var previous=Path.Combine(dir,"previous-"+Guid.NewGuid().ToString("N")+".bak");
+                                File.Replace(tmp,local,previous);
+                                bool matches;using(var backup=Input(previous))matches=await Hash(backup,ct)==record.SavedHash;
+                                if(matches)File.Delete(previous);
+                            }
+                            File.WriteAllText(local+":Zone.Identifier","[ZoneTransfer]\r\nZoneId=3\r\n");
+                            record=new(entry,Path.GetFileName(local),update.State.Revision,update.State.Parent,update.Hash,DateTimeOffset.UtcNow);Save(dir,record);
+                        }
                     }finally{File.Delete(tmp);}
                 }
                 await workspace.Editing.MarkAsync(entry.Id,marker,false,ct);
@@ -90,13 +115,21 @@ internal sealed class DriveWorkingCopies(IProjectWorkspace workspace,Action<stri
     async Task<bool> Sync(Copy c,bool interactive,CancellationToken ct){
         try{
             // Hold a stable reader while comparing and uploading; rename-on-save and exclusive Office locks retry later.
-            await using var content=Input(c.FilePath);var hash=await Hash(content,ct);
+            await using var content=await StableReader(c,ct);var hash=await Hash(content,ct);
             if(hash==c.Record.SavedHash)return true;
             var id=c.Record.Entry.Id;var remote=await workspace.Editing.InspectAsync(id,ct);
             if(remote.Revision!=c.Record.Revision){
+                if(remote.Md5.Length==32){
+                    var digest=Convert.ToHexStringLower(await MD5.HashDataAsync(content,ct));content.Position=0;
+                    if(string.Equals(digest,remote.Md5,StringComparison.OrdinalIgnoreCase)){
+                        c.Record=c.Record with{SavedHash=hash,Revision=remote.Revision,LastUsed=DateTimeOffset.UtcNow};
+                        Save(c.Directory,c.Record);State(c,"반영됨");return true;
+                    }
+                }
                 State(c,"충돌");
                 if(!interactive)return false;
-                switch(conflict(c.Record.Entry,remote)){
+                var choice=conflict(c.Record.Entry,remote);
+                switch(choice){
                     case ConflictChoice.Later:return false;
                     case ConflictChoice.Separate:
                         var names=(await workspace.RefreshFilesAsync(remote.Parent,ct)).Select(e=>e.Name);
@@ -112,7 +145,7 @@ internal sealed class DriveWorkingCopies(IProjectWorkspace workspace,Action<stri
                             // Keep the discarded local version even if a desktop editor saves during the replacement.
                             File.Replace(tmp,c.FilePath,Path.Combine(c.Directory,"local-"+Guid.NewGuid().ToString("N")+".bak"));
                             c.Record=c.Record with{SavedHash=fresh.Hash,Revision=fresh.State.Revision,LastUsed=DateTimeOffset.UtcNow};
-                            Save(c.Directory,c.Record);State(c,"반영됨");return true;
+                            Save(c.Directory,c.Record);State(c,"반영됨");if(choice==ConflictChoice.Latest)reopen?.Invoke(c.FilePath);return true;
                         }finally{File.Delete(tmp);}
                 }
             }
@@ -121,7 +154,7 @@ internal sealed class DriveWorkingCopies(IProjectWorkspace workspace,Action<stri
             c.Record=c.Record with{SavedHash=hash,Revision=result.Revision,LastUsed=DateTimeOffset.UtcNow};
             Save(c.Directory,c.Record);State(c,"반영됨");return true;
         }catch(CloudConnectionException e) when(e.Message=="DRIVE_CONFLICT"){State(c,"충돌");return false;}
-        catch(Exception e) when(e is IOException or UnauthorizedAccessException or CloudConnectionException){
+        catch(Exception e) when(e is IOException or UnauthorizedAccessException or CloudConnectionException or System.Net.Http.HttpRequestException or TimeoutException || e is OperationCanceledException && !ct.IsCancellationRequested){
             DiagnosticLog.Caught("files",e);State(c,"반영 대기");return false;
         }
     }
@@ -143,21 +176,33 @@ internal sealed class DriveWorkingCopies(IProjectWorkspace workspace,Action<stri
     public async Task Recover(Func<DriveEntry,bool> accept,CancellationToken ct){
         foreach(var dir in Directories()){
             var r=Read(dir);if(active.ContainsKey(r.Entry.Id))continue;
+            try{using var probe=new FileStream(Path.Combine(dir,"lease"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);}catch(IOException){continue;}
             bool dirty;using(var input=Input(Path.Combine(dir,"content",r.Name)))dirty=await Hash(input,ct)!=r.SavedHash;
             if(dirty && accept(r.Entry)){await Open(r.Entry,r.Name,_=>{},ct);await Flush(true,true,ct);}
         }
+    }
+    public async Task<bool> Finish(string id,CancellationToken ct){
+        await gate.WaitAsync(ct);
+        try{
+            if(!active.TryGetValue(id,out var copy))return true;
+            if(!await Sync(copy,true,ct))return false;
+            await workspace.Editing.MarkAsync(id,marker,true,ct);active.Remove(id);copy.Dispose();changed(id,"");return true;
+        }finally{gate.Release();}
     }
     public async Task<bool> Close(CancellationToken ct){
         if(!await Flush(true,true,ct))return false;
         foreach(var c in active.Values)await workspace.Editing.MarkAsync(c.Record.Entry.Id,marker,true,ct);
         return true;
     }
-    public long CacheBytes()=>Directories().Sum(d=>Directory.GetFiles(d,"*",SearchOption.AllDirectories).Sum(p=>new FileInfo(p).Length));
+    public long CacheBytes()=>Directory.Exists(Root)?new DirectoryInfo(Root).EnumerateFiles("*",new EnumerationOptions{RecurseSubdirectories=true,AttributesToSkip=FileAttributes.ReparsePoint}).Sum(f=>f.Length):0;
     public async Task Clean(CancellationToken ct){
         foreach(var dir in Directories()){
             var r=Read(dir);if(active.ContainsKey(r.Entry.Id)||r.LastUsed>DateTimeOffset.UtcNow.AddDays(-14))continue;
-            using var lease=new FileStream(Path.Combine(dir,"lease"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
-            var file=Path.Combine(dir,"content",r.Name);
+            FileStream lease;
+            try{lease=new FileStream(Path.Combine(dir,"lease"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);}
+            catch(IOException){continue;} // An active editor in another process owns the cache.
+            using var held=lease;
+            var file=Path.Combine(dir,"content",r.Name);if(!File.Exists(file))continue;
             // Delete only the verified payload, never backup files, lock files or unrecognised contents.
             using(var input=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Delete)){
                 if(await Hash(input,ct)!=r.SavedHash)continue;

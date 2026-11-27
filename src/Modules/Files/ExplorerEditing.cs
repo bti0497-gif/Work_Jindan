@@ -11,15 +11,17 @@ public sealed partial class ProjectExplorer
     DriveWorkingCopies? working;
     readonly SW.Threading.DispatcherTimer editTimer=new(){Interval=TimeSpan.FromMilliseconds(500)};
     bool scanning,recovered;
+    W.Button? conflictButton;
     public bool HasEditingFiles=>working?.HasOpen==true;
     void SetupEditing(){
         if(workspace.WorkCacheDirectory==null)return;
-        working=new(workspace,(id,state)=>{notice.Text=state;Tag=(Tag as int? ?? 0)+1;},ChooseConflict);
+        working=new(workspace,(id,state)=>{notice.Text=state;Tag=(Tag as int? ?? 0)+1;
+            if(conflictButton?.Tag as string==id)conflictButton!.Visibility=state=="충돌"?SW.Visibility.Visible:SW.Visibility.Collapsed;},ChooseConflict,LaunchLocal);
         editTimer.Tick+=async(_,_)=>{
             if(scanning || lifetime.IsCancellationRequested || !workspace.DriveConnected)return;
             scanning=true;
             try{await Safe(async()=>{
-                if(!recovered){recovered=true;await working.Recover(file=>SW.MessageBox.Show(Owner,$"이전에 저장한 ‘{file.Name}’ 수정본을 드라이브에 반영할까요?","파일 복구",SW.MessageBoxButton.YesNo)==SW.MessageBoxResult.Yes,lifetime.Token);}
+                if(!recovered){await working.Recover(file=>SW.MessageBox.Show(Owner,$"이전에 저장한 ‘{file.Name}’ 수정본을 드라이브에 반영할까요?","파일 복구",SW.MessageBoxButton.YesNo)==SW.MessageBoxResult.Yes,lifetime.Token);recovered=true;await working.Clean(lifetime.Token);}
                 await working.Flush(false,true,lifetime.Token);
             });}finally{scanning=false;}
         };
@@ -35,10 +37,10 @@ public sealed partial class ProjectExplorer
         dialog.ShowDialog();return result;
     }
     async Task EditFile(DriveEntry entry){
-        if(entry.MimeType.StartsWith("application/vnd.google-apps.",StringComparison.Ordinal)){await WebOpen();return;}
-        if(working==null)throw new InvalidOperationException();
+        if(entry.MimeType.StartsWith("application/vnd.google-apps.",StringComparison.Ordinal)){OpenWebItem(entry);return;}
+        if(working==null){await OpenTemporary(entry);return;}
         var path=await working.Open(entry,DownloadName(entry),name=>SW.MessageBox.Show(Owner,$"{name}님이 편집 중입니다.","파일 관리"),lifetime.Token);
-        LaunchLocal(path);
+        LaunchLocal(path);await ShowDetails();
     }
     string EditStatus(DriveEntry entry)=>working?.Status(entry.Id)??"";
     public async Task<bool> FinishEditingAsync(){
@@ -49,6 +51,13 @@ public sealed partial class ProjectExplorer
             if(await working.Close(lifetime.Token))return true;
         }catch(Exception error){DiagnosticLog.Caught("files",error);}
         editTimer.Start();SW.MessageBox.Show(Owner,"미반영 수정본이 있습니다. 편집 프로그램에서 저장을 마치고 파일 상태를 확인하세요.","파일 관리");return false;
+    }
+    async Task ShowVersions(DriveEntry file){
+        var versions=await workspace.Editing.VersionsAsync(file.Id,lifetime.Token);
+        var rows=new W.ListView{ItemsSource=versions,Margin=new(10)};var view=new W.GridView();
+        foreach(var (title,key,format,width) in new[]{("버전","Revision","{0}",110),("수정한 날짜","Modified","{0:yyyy-MM-dd HH:mm}",190),("크기","Size","{0:N0} B",110)})
+            view.Columns.Add(new W.GridViewColumn{Header=title,Width=width,DisplayMemberBinding=new SW.Data.Binding(key){StringFormat=format}});
+        rows.View=view;new SW.Window{Owner=Owner,Title="파일 버전 · "+file.Name,Width=490,Height=360,Content=rows,WindowStartupLocation=SW.WindowStartupLocation.CenterOwner}.ShowDialog();
     }
     async Task ManageCache(){
         if(working==null)return;

@@ -120,12 +120,21 @@ public sealed partial class ProjectExplorer : W.Grid, IDisposable
         finally{if(listing==op)listing=null;}
     }
     void SyncTree(W.TreeViewItem folder,IReadOnlyList<DriveEntry> entries){
+        foreach(var placeholder in folder.Items.OfType<W.TextBlock>().ToArray())folder.Items.Remove(placeholder);
         var children=entries.Where(x=>x.IsFolder).ToDictionary(x=>x.Id);
         foreach(var old in folder.Items.OfType<W.TreeViewItem>().ToArray()){
             if(children.Remove((string)old.Tag,out var entry))old.Header=entry.Name;
             else folder.Items.Remove(old);
         }
-        foreach(var child in children.Values)folder.Items.Add(new W.TreeViewItem{HeaderTemplate=FolderTemplate(),Header=child.Name,Tag=child.Id});
+        foreach(var child in children.Values){
+            var item=new W.TreeViewItem{HeaderTemplate=FolderTemplate(),Header=child.Name,Tag=child.Id};
+            var placeholder=new W.TextBlock{Text="불러오는 중…"};item.Items.Add(placeholder);
+            item.Expanded+=async(sender,args)=>{
+                if(args.OriginalSource!=item || !item.Items.Contains(placeholder))return;
+                await Safe(async()=>{var contents=await workspace.FilesAsync(child.Id,lifetime.Token);item.Items.Remove(placeholder);SyncTree(item,contents);});
+            };
+            folder.Items.Add(item);
+        }
     }
     void BuildPath(){
         crumbs.Children.Clear();var path=new Stack<W.TreeViewItem>();
@@ -143,7 +152,7 @@ public sealed partial class ProjectExplorer : W.Grid, IDisposable
     Task Refresh()=>current==null?Task.CompletedTask:LoadFolder(current,true);
     DriveEntry[] Selected()=>list.SelectedItems.OfType<DriveEntry>().ToArray();
     async Task ShowDetails(){
-        UpdateChrome();selection?.Cancel();details.Children.Clear();if(pane=="")return;var selected=Selected();
+        UpdateChrome();selection?.Cancel();conflictButton=null;details.Children.Clear();if(pane=="")return;var selected=Selected();
         if(selected.Length!=1){if(selected.Length>1)details.Children.Add(Text($"{selected.Length}개 선택됨",18));return;}
         var file=selected[0];using var op=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);selection=op;
         try{
@@ -153,10 +162,15 @@ public sealed partial class ProjectExplorer : W.Grid, IDisposable
             details.Children.Add(Text($"수정한 사람   {file.ModifiedBy??"정보 없음"}"));
             if(!file.IsFolder)details.Children.Add(Action("내 PC에서 열기","WorkspaceAction",async(_,_)=>await Safe(()=>LocalOpen(file))));
             if(ReportDrivePicker.Accepts(file) && SendSource!=null) details.Children.Add(Action("보고서 스튜디오에서 열기","WorkspaceAction",(_,_)=>SendSource(file)));
-            if(!file.IsFolder && working!=null){details.Children.Add(Action("버전 · 편집 상태","WorkspaceAction",async(_,_)=>await Safe(async()=>{
-                var state=await workspace.Editing.InspectAsync(file.Id,lifetime.Token);
-                SW.MessageBox.Show(Owner,$"현재 버전 {state.Revision}\n{EditStatus(file)}","파일 버전");})));
-                if(EditStatus(file)=="충돌")details.Children.Add(Action("충돌 해결","WorkspaceAction",async(_,_)=>await Safe(async()=>{await working.Flush(true,true,lifetime.Token);})));}
+            if(!file.IsFolder && working!=null && !file.MimeType.StartsWith("application/vnd.google-apps.",StringComparison.Ordinal)){details.Children.Add(Action("버전 · 편집 상태","WorkspaceAction",async(_,_)=>await Safe(async()=>{
+                await ShowVersions(file);})));
+                if(EditStatus(file)!=""){
+                    var finish=Action("편집 마치기","WorkspaceAction",async(_,_)=>await Safe(async()=>{
+                        if(await working.Finish(file.Id,lifetime.Token))await ShowDetails();
+                    }));finish.ToolTip="연결 프로그램에서 저장하고 닫은 후 선택하세요.";details.Children.Add(finish);
+                }
+                conflictButton=Action("충돌 해결","WorkspaceAction",async(_,_)=>await Safe(async()=>{await working.Flush(true,true,lifetime.Token);}));
+                conflictButton.Tag=file.Id;conflictButton.Visibility=EditStatus(file)=="충돌"?SW.Visibility.Visible:SW.Visibility.Collapsed;details.Children.Add(conflictButton);}
             var image=CanPreview(file)?await ImageAsync(workspace,file,520,op.Token):file.MimeType=="application/pdf"?await PdfFirstPage.Render(workspace,file,previewEngine,op.Token):null;
             if(!op.IsCancellationRequested)details.Children.Insert(0,new W.Image{Source=image??ExplorerAppearance.Description(file).Icon,MaxHeight=pane=="미리 보기 창"?480:205,Margin=new(0,8,0,8)});
         }catch(OperationCanceledException) when(op.IsCancellationRequested){}

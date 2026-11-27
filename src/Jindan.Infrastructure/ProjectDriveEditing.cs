@@ -42,6 +42,18 @@ public sealed partial class CloudReadService71
         var state=FileState(json.RootElement);Require(state.Parent==entry.Parent,"DRIVE_FOLDER_SCOPE");
         return (state,response.Headers.ETag?.ToString());
     }
+    public Task<IReadOnlyList<DriveVersion>> FileVersionsAsync(string id,CancellationToken ct)=>Run<IReadOnlyList<DriveVersion>>("drive.list",async token=>{
+        await Inspect(id,token);
+        var result=new List<DriveVersion>();var seen=new HashSet<string>();string next="";
+        do{
+            var query=new Dictionary<string,string>{["pageSize"]="200",["fields"]="nextPageToken,revisions(id,modifiedTime,size)"};
+            if(next.Length>0)query["pageToken"]=next;
+            var response=await JsonAsync(FilesUrl+"/"+id+"/revisions?"+Query(query),driveToken,null,token);
+            foreach(var row in response.GetProperty("revisions").EnumerateArray())result.Add(new(Text(row,"id"),DateTimeOffset.TryParse(Text(row,"modifiedTime"),out var when)?when:null,long.TryParse(Text(row,"size"),out var size)?size:null));
+            next=Text(response,"nextPageToken");Require(next==""||seen.Add(next),"CLOUD_LIST_LIMIT");
+        }while(next.Length>0);
+        return result.OrderByDescending(r=>r.Modified).ToArray();
+    },ct);
     public Task<DriveFileState> InspectFileAsync(string id,CancellationToken ct)=>Run("drive.list",async token=>(await Inspect(id,token)).State,ct);
 
     public Task MarkFileAsync(string id,string marker,string display,bool release,CancellationToken ct)=>Mutate("drive.edit",0,async token=>{
@@ -55,16 +67,27 @@ public sealed partial class CloudReadService71
 
     public async Task<DriveFileState> UpdateFileContentAsync(string id,string revision,Stream input,CancellationToken ct){
         DriveFileState? updated=null;
-        await Mutate("drive.update",input.Length,async token=>{
-            var (state,etag)=await Inspect(id,token);Require(state.Revision==revision,"DRIVE_CONFLICT");
+        await Track("drive.update",input.Length,async ()=>{
+            var lease=await Run("drive.update",async token=>{
+                await EnsureWriteAccess(token);var (state,tag)=await Inspect(id,token);
+                Require(state.Revision==revision,"DRIVE_CONFLICT");
+                return (tag,bearer:driveToken,stop:CancellationTokenSource.CreateLinkedTokenSource(token,ct,lifetime.Token,session.Token));
+            },ct);
+            using var stop=lease.stop;var token=stop.Token;var etag=lease.tag;
+            // Without a strong precondition a concurrent save between metadata GET and PATCH could be lost.
+            Require(etag!=null && !etag.StartsWith("W/",StringComparison.Ordinal),"DRIVE_VERSION_UNKNOWN");
+            if(input.Length>5L*1024*1024){
+                updated=await UploadSession("","",input,null,lease.bearer,token,id,etag);
+                return;
+            }
             using var req=new HttpRequestMessage(HttpMethod.Patch,"https://www.googleapis.com/upload/drive/v3/files/"+id+"?uploadType=media&supportsAllDrives=true&fields="+StateFields){
                 Content=new StreamContent(input)};
-            req.Headers.Authorization=new("Bearer",driveToken);
+            req.Headers.Authorization=new("Bearer",lease.bearer);
             if(etag!=null)req.Headers.TryAddWithoutValidation("If-Match",etag);
             using var response=await http.SendAsync(req,token);
             Require(response.StatusCode!=HttpStatusCode.PreconditionFailed,"DRIVE_CONFLICT");Require(response.IsSuccessStatusCode,Failure(response));
             using var json=JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token));updated=FileState(json.RootElement);
-        },ct);
+        });
         return updated!;
     }
 }

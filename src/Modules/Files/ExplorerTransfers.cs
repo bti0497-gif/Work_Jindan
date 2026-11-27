@@ -132,7 +132,8 @@ public sealed partial class ProjectExplorer
         public override void SetLength(long n)=>throw new NotSupportedException();
     }
     static readonly HashSet<string> Documents=new(".pdf .hwpx .hwp .docx .xlsx .pptx .doc .xls .ppt .txt .csv .png .jpg .jpeg .gif .bmp .tif .tiff .mp4 .mp3 .zip".Split(' '),StringComparer.OrdinalIgnoreCase);
-    Task LocalOpen(DriveEntry file)=>Queue(async ct=>{
+    Task LocalOpen(DriveEntry file)=>working!=null?EditFile(file):OpenTemporary(file);
+    Task OpenTemporary(DriveEntry file)=>Queue(async ct=>{
         var dir=Directory.CreateTempSubdirectory("Jindan-Open-");
         var path=Path.Combine(dir.FullName,DownloadName(file));
         await DownloadTo([file],path,ct);

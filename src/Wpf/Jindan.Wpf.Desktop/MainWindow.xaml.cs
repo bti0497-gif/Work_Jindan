@@ -71,7 +71,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         finally { starting = false; }
     }
-    void ChooseProject(object sender, RoutedEventArgs e)
+    async void ChooseProject(object sender, RoutedEventArgs e)
     {
         if (starting) return;
         if (!server.IsAuthenticated || context.SelectedProject is null) { RunStartup(); return; }
@@ -92,6 +92,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             if (accepted && !loginRequired && selection.SelectedProject is { } project &&
                 (project.Id == context.SelectedProject?.Id || ConfirmCloseReportStudio("다른 프로젝트를 열려면")))
             {
+                if(explorer!=null && !await explorer.FinishEditingAsync())return;
                 if (project.Id != context.SelectedProject?.Id) CloseReportStudio();
                 context.SelectedProject = project; context.ProjectFile = selection.ProjectFile; OpenProjectWorkspace();
                 AppTitle.Title = Title = $"더죤환경기술 · {project.Name}";
@@ -106,7 +107,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         finally { starting = false; }
         if (loginRequired) RunStartup();
     }
-    void Logout(object sender, RoutedEventArgs e) { if (ConfirmCloseReportStudio("로그아웃하려면")) RunStartup(); }
+    async void Logout(object sender, RoutedEventArgs e) { if (ConfirmCloseReportStudio("로그아웃하려면") && (explorer==null || await explorer.FinishEditingAsync())) RunStartup(); }
     bool awaitingStudioExit,checkingFileEdits,fileEditsFinished;
     async Task FinishFileEdits(){
         await System.Windows.Threading.Dispatcher.Yield();

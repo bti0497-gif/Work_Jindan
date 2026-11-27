@@ -52,6 +52,7 @@ internal sealed class ProjectWorkspace(ProjectChoice choice, ProjectFile77 manif
         RequireSession();var moved=await drive.RestoreProjectItemAsync(id,ct);primed.Clear();return moved;
     }
     public IProjectDriveEditing Editing=>this;
+    public Task<IReadOnlyList<DriveVersion>> VersionsAsync(string id,CancellationToken ct){RequireSession();return drive.FileVersionsAsync(id,ct);}
     public Task<DriveFileState> InspectAsync(string id,CancellationToken ct){RequireSession();return drive.InspectFileAsync(id,ct);}
     public Task MarkAsync(string id,string marker,bool release,CancellationToken ct){RequireSession();return drive.MarkFileAsync(id,marker,display,release,ct);}
     public async Task<DriveFileState> UpdateContentAsync(string id,string revision,Stream input,CancellationToken ct){
