@@ -12,11 +12,13 @@ public sealed class DiagnosticDriveUploader : IDiagnosticUploader, IDisposable
     private const string Files="https://www.googleapis.com/drive/v3/files";
     private readonly HttpClient client=new(new DiagnosticHttpHandler(new HttpClientHandler { AllowAutoRedirect=false })){Timeout=TimeSpan.FromSeconds(35)};
     private readonly string root,email;
+    private readonly bool readOnly;
     private readonly RSA key;
     private DateTimeOffset expires;
 
-    private DiagnosticDriveUploader(JsonElement settings)
+    private DiagnosticDriveUploader(JsonElement settings, bool readOnly = false)
     {
+        this.readOnly = readOnly;
         root=settings.GetProperty("diagnosticFolderId").GetString()!;
         if(!System.Text.RegularExpressions.Regex.IsMatch(root,@"^[a-zA-Z0-9_-]{1,256}$"))throw new InvalidDataException();
         var identity=settings.GetProperty("serviceAccount");
@@ -30,7 +32,7 @@ public sealed class DiagnosticDriveUploader : IDiagnosticUploader, IDisposable
         var config=Path.Combine(installation,"config","diagnostic-drive.json");
         try { transfer.InstallId(); }
         catch(Exception error) { DiagnosticLog.Caught("host",error); return; }
-        if(!File.Exists(config))return;
+        if(DiagnosticLog.TestRoot != null || !File.Exists(config))return;
         do{
             try{
                 using var settings=JsonDocument.Parse(await File.ReadAllBytesAsync(config,ct));
@@ -47,7 +49,7 @@ public sealed class DiagnosticDriveUploader : IDiagnosticUploader, IDisposable
         if(DateTimeOffset.UtcNow<expires)return;
         var now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var header=B64(JsonSerializer.SerializeToUtf8Bytes(new{alg="RS256",typ="JWT"}));
-        var claims=B64(JsonSerializer.SerializeToUtf8Bytes(new{iss=email,scope="https://www.googleapis.com/auth/drive",aud=TokenEndpoint,iat=now,exp=now+3600}));
+        var claims=B64(JsonSerializer.SerializeToUtf8Bytes(new{iss=email,scope=readOnly ? "https://www.googleapis.com/auth/drive.readonly" : "https://www.googleapis.com/auth/drive",aud=TokenEndpoint,iat=now,exp=now+3600}));
         var payload=header+"."+claims;
         var signature=key.SignData(Encoding.ASCII.GetBytes(payload),HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
         using var form=new FormUrlEncodedContent(new Dictionary<string,string>{
@@ -68,17 +70,73 @@ public sealed class DiagnosticDriveUploader : IDiagnosticUploader, IDisposable
         if(files.GetArrayLength()>1||doc.RootElement.TryGetProperty("nextPageToken",out _))throw new InvalidDataException();
         return files.GetArrayLength()==1?files[0].GetProperty("id").GetString():null;
     }
+    internal static async Task<string> GetMonthFolderAsync(HttpClient client, string root, DateOnly date, CancellationToken ct)
+    {
+        var parent = root;
+        const string mime = "application/vnd.google-apps.folder";
+        foreach (var segment in new[] { date.ToString("yyyy", System.Globalization.CultureInfo.InvariantCulture), date.ToString("MM", System.Globalization.CultureInfo.InvariantCulture) })
+        {
+            // If concurrent first uploads created duplicate monthly folders, use the oldest consistently.
+            var query = Uri.EscapeDataString($"'{parent}' in parents and trashed=false and mimeType='{mime}' and name='{segment}'");
+            var endpoint = Files + "?supportsAllDrives=true&includeItemsFromAllDrives=true&orderBy=createdTime&fields=files(id)&pageSize=1&q=" + query;
+            async Task<string?> FirstAsync()
+            {
+                using var found = await client.GetAsync(endpoint,ct);
+                found.EnsureSuccessStatusCode();
+                using var json = JsonDocument.Parse(await found.Content.ReadAsStreamAsync(ct));
+                var items = json.RootElement.GetProperty("files");
+                return items.GetArrayLength() == 0 ? null : items[0].GetProperty("id").GetString();
+            }
+            var id = await FirstAsync();
+            if (id == null)
+            {
+                using var body = new StringContent(JsonSerializer.Serialize(new { name=segment, mimeType=mime, parents=new[]{parent} }),Encoding.UTF8,"application/json");
+                using var created = await client.PostAsync(Files+"?supportsAllDrives=true&fields=id",body,ct);
+                created.EnsureSuccessStatusCode();
+                using var json = JsonDocument.Parse(await created.Content.ReadAsStreamAsync(ct));
+                id = await FirstAsync() ?? json.RootElement.GetProperty("id").GetString();
+            }
+            if (id == null || !System.Text.RegularExpressions.Regex.IsMatch(id,@"^[a-zA-Z0-9_-]{1,256}$")) throw new InvalidDataException();
+            parent = id;
+        }
+        return parent;
+    }
     public async Task UploadAsync(DateOnly date,string name,byte[] data,string digest,CancellationToken ct)
     {
         await AuthorizeAsync(ct);
-        async Task<string> Folder(string parent,string namePart)=>await FindAsync(parent,$"mimeType='application/vnd.google-apps.folder' and name='{namePart}'",ct)??throw new DirectoryNotFoundException();
-        var month=await Folder(await Folder(root,date.ToString("yyyy")),date.ToString("MM"));
+        var month = await GetMonthFolderAsync(client,root,date,ct);
         if(await FindAsync(month,$"appProperties has {{ key='segmentSha256' and value='{digest}' }}",ct)!=null)return;
         using var content=new MultipartContent("related");
         content.Add(new StringContent(JsonSerializer.Serialize(new{name,parents=new[]{month},appProperties=new{segmentSha256=digest}}),Encoding.UTF8,"application/json"));
         var body=new ByteArrayContent(data);body.Headers.ContentType=new("application/x-ndjson");content.Add(body);
         using var response=await client.PostAsync("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id",content,ct);
         response.EnsureSuccessStatusCode();
+    }
+    public static DiagnosticDriveUploader OpenUpdateReader(string installation)
+    {
+        using var config = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(installation,"config","diagnostic-drive.json")));
+        return new DiagnosticDriveUploader(config.RootElement, true);
+    }
+
+    public async Task DownloadUpdateAsync(string folder, string name, Stream target, long limit, CancellationToken ct)
+    {
+        if (!readOnly || !System.Text.RegularExpressions.Regex.IsMatch(name, @"^(channel\.json|[a-f0-9]{64}\.zip)$"))
+            throw new InvalidDataException();
+        await AuthorizeAsync(ct);
+        var id = await FindAsync(folder, $"name='{name}'", ct) ?? throw new FileNotFoundException();
+        using var result = await client.GetAsync(Files+"/"+Uri.EscapeDataString(id)+"?alt=media&supportsAllDrives=true", HttpCompletionOption.ResponseHeadersRead, ct);
+        result.EnsureSuccessStatusCode();
+        if (result.Content.Headers.ContentLength > limit) throw new InvalidDataException();
+        using var source = await result.Content.ReadAsStreamAsync(ct);
+        var buffer = new byte[81920];
+        long count = 0;
+        int n;
+        while ((n = await source.ReadAsync(buffer, ct)) != 0)
+        {
+            count += n;
+            if (count > limit) throw new InvalidDataException();
+            await target.WriteAsync(buffer.AsMemory(0,n), ct);
+        }
     }
     public void Dispose(){key.Dispose();client.Dispose();}
 }

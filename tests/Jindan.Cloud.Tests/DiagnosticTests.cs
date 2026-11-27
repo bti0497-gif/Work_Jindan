@@ -7,6 +7,15 @@ internal static class DiagnosticTests
 {
     internal static async Task RunAsync(string folder,Action<bool,string> check)
     {
+        using (var handler = new FolderFixture())
+        using (var client = new HttpClient(handler))
+        {
+            var date = new DateOnly(2026,11,27);
+            var first = await DiagnosticDriveUploader.GetMonthFolderAsync(client,"root",date,default);
+            var again = await DiagnosticDriveUploader.GetMonthFolderAsync(client,"root",date,default);
+            check(first == again && handler.Created.SequenceEqual(new[]{"root/2026","year/11"}),
+                "creates only missing year and month inside the diagnostics root and reuses them");
+        }
         const string marker="SYNTHETIC_SECRET_42925";
         var spool=Path.Combine(folder,"diag");
         var destination=Path.Combine(folder,"fake-drive");
@@ -66,6 +75,29 @@ internal static class DiagnosticTests
             r.GetProperty("code").GetString() == "IO_FAILURE" && r.GetProperty("error").GetProperty("hresult").GetInt32() == unchecked((int)0x80070020)),
             "locked old segment survives rotation and its sharing violation is recorded in the new segment");
         DiagnosticLog.Start(localDirectory:Path.Combine(folder,"test-session"));
+    }
+    private sealed class FolderFixture : HttpMessageHandler
+    {
+        public List<string> Created { get; } = [];
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            string body;
+            if (request.Method == HttpMethod.Post)
+            {
+                using var json=JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+                var folder=json.RootElement;
+                Created.Add(folder.GetProperty("parents")[0].GetString()+"/"+folder.GetProperty("name").GetString());
+                body=JsonSerializer.Serialize(new{id=Created.Count==1?"year":"month"});
+            }
+            else
+            {
+                var query=Uri.UnescapeDataString(request.RequestUri!.Query);
+                var year=query.Contains("'root' in parents",StringComparison.Ordinal);
+                var exists=Created.Contains(year?"root/2026":"year/11");
+                body=JsonSerializer.Serialize(new{files=exists?new[]{new{id=year?"year":"month"}}:[]});
+            }
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK){Content=new StringContent(body)};
+        }
     }
     private sealed class Fake(string root):IDiagnosticUploader
     {
