@@ -7,6 +7,31 @@ internal static class DiagnosticTests
 {
     internal static async Task RunAsync(string folder,Action<bool,string> check)
     {
+        // Use a separate nested witness so the negative probe cannot poison the rest of the suite.
+        var outer = Environment.GetEnvironmentVariable("JINDAN_TEST_WRITE_WITNESS");
+        var audit = Path.Combine(folder,"guard-probe");
+        Directory.CreateDirectory(folder);
+        try
+        {
+            Environment.SetEnvironmentVariable("JINDAN_TEST_WRITE_WITNESS",audit);
+            DiagnosticWriteBoundary.Check(Path.Combine(folder,"unrelated.jsonl"));
+            var safeWritePassed = !Directory.EnumerateFiles(Path.GetDirectoryName(audit)!,Path.GetFileName(audit)+".*").Any();
+            var start = new System.Diagnostics.ProcessStartInfo("dotnet") { UseShellExecute = false, CreateNoWindow = true };
+            start.ArgumentList.Add(typeof(DiagnosticTests).Assembly.Location);
+            start.ArgumentList.Add("--test-diagnostic-write-boundary");
+            using var child = System.Diagnostics.Process.Start(start)!;
+            if (!child.WaitForExit(15000)) throw new TimeoutException("Diagnostic boundary probe did not exit.");
+            check(safeWritePassed && child.ExitCode != 0 && File.Exists(audit+"."+child.Id),
+                "a swallowed diagnostic write by a test child fails its inherited audit");
+            DiagnosticTestScope.Verify(); // This parent has a different witness, like a concurrently running application.
+            var flagged = false;
+            // Check is a pure destination guard. This probe never opens the operational path.
+            try { DiagnosticWriteBoundary.Check(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Deojon","Jindan","diagnostics","synthetic-probe.jsonl")); } catch(IOException) { flagged=true; }
+            check(flagged && File.Exists(audit+"."+Environment.ProcessId),"only the test writer's operational destination creates a PID witness");
+        }
+        finally { Environment.SetEnvironmentVariable("JINDAN_TEST_WRITE_WITNESS",outer); }
+
         using (var handler = new FolderFixture())
         using (var client = new HttpClient(handler))
         {

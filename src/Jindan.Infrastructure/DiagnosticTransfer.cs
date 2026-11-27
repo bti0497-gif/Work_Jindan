@@ -48,6 +48,7 @@ public sealed class DiagnosticTransfer(string directory)
     }
     public void Bundle(string destination,IReadOnlyList<DiagnosticFile> approved)
     {
+        Jindan.Contracts.DiagnosticWriteBoundary.Check(destination);
         var temp=destination+"."+Guid.NewGuid().ToString("N")+".tmp";
         try{
             using(var zip=ZipFile.Open(temp,ZipArchiveMode.Create))
@@ -57,6 +58,7 @@ public sealed class DiagnosticTransfer(string directory)
     }
     internal Guid InstallId()
     {
+        Jindan.Contracts.DiagnosticWriteBoundary.Check(directory);
         Directory.CreateDirectory(directory);
         var path=Path.Combine(directory,"installation-id");
         if(!File.Exists(path)){
@@ -68,6 +70,7 @@ public sealed class DiagnosticTransfer(string directory)
     }
     public async Task SendClosedAsync(IDiagnosticUploader uploader,CancellationToken ct)
     {
+        Jindan.Contracts.DiagnosticWriteBoundary.Check(directory);
         foreach(var file in Closed()){
             ct.ThrowIfCancellationRequested();
             var sent=Path.Combine(directory,file.Name+".sent");

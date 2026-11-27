@@ -7,6 +7,12 @@ using Jindan.Infrastructure;
 using Jindan.Infrastructure.Cloud;
 using Jindan.ModuleHost;
 
+if (args is ["--test-diagnostic-write-boundary"])
+{
+    try { Jindan.Contracts.DiagnosticWriteBoundary.Check(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "Deojon", "Jindan", "diagnostics", "synthetic-probe.jsonl")); } catch (IOException) { }
+    return; // The module initializer verifies the inherited witness on process exit.
+}
 var passed = 0;
 void Check(bool value, string name) { if (!value) throw new Exception(name); passed++; Console.WriteLine("PASS " + name); }
 async Task Reject(Func<Task> action, string code) { try { await action(); throw new Exception("Expected rejection " + code); } catch (CloudConnectionException error) { Check(error.Message == code, code); } }

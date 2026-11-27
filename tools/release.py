@@ -185,16 +185,10 @@ def publish(channel,remote):
     copy_one(channel/"channel.json",tmp)
     os.replace(tmp,remote/"channel.json")
 
-def production_logs():
-    local = Path(os.environ["LOCALAPPDATA"])
-    return {str(f):(f.stat().st_size,f.stat().st_mtime_ns) for suffix in
-            ("Deojon/Jindan/diagnostics","ReportStudio/logs","Deojon/Jindan/Wpf/diagnostics")
-            for f in (local/suffix).rglob("*") if f.is_file()}
-
 def test_gate(studio, exported):
-    before = production_logs()
     with tempfile.TemporaryDirectory(prefix="jindan-release-tests-") as diag:
-        env={**os.environ,"JINDAN_TEST_DIAGNOSTICS":diag}
+        witness = Path(diag)/"write-witness"
+        env={**os.environ,"JINDAN_TEST_DIAGNOSTICS":diag,"JINDAN_TEST_WRITE_WITNESS":str(witness)}
         run(["npm.cmd","test"],studio,env=env)
         sdk(studio,"build","ReportStudio.slnx","-c","Debug")
         fixture=Path(diag)/"synthetic-editor.hwpx"
@@ -207,7 +201,7 @@ def test_gate(studio, exported):
         for suite in ["Jindan.Cloud.Tests","Jindan.Wpf.Startup.Tests"]:
             run([*PW,HOST/"tools/dotnet.ps1","run","--project","tests/"+suite,"-c","Release","-p:StudioPackageRoot="+str(exported)],env=env)
 
-    if before != production_logs(): raise RuntimeError("Operational logs changed during release tests")
+        if any(witness.parent.glob(witness.name+".*")): raise RuntimeError("Release test process attempted an operational log write")
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)

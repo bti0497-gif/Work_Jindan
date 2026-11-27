@@ -54,9 +54,10 @@ def main():
     cli.add_argument("--built-image",type=Path,help="Reuse a fresh baseline build in a new isolated install")
     cli.add_argument("--collector", type=Path, default=r.HOST.parent/"Wastewater Treatment Plant/tools/diagnostic-archive")
     args=cli.parse_args()
-    operational_before=r.production_logs()
     work=args.out.resolve();work.mkdir(parents=True,exist_ok=False)
     diag=work/"logs";diag.mkdir()
+    witness=work/"write-witness"
+    os.environ["JINDAN_TEST_WRITE_WITNESS"]=str(witness)
     os.environ["JINDAN_TEST_DIAGNOSTICS"]=str(diag)
     versions={node.tag[7:]:node.text for node in ET.parse(r.HOST/"release/versions.props").findall(".//PropertyGroup/*")}
     if args.built_image:
@@ -263,8 +264,8 @@ def main():
     summary = collect_update_logs(work,args.collector,drive,payload)
     assert summary["failures"] > 0 and summary["events"] >= len(rows)
     record("Refresh rejection, access denial and offline kept logs pending; retry through OAuth fake Drive and archive collector produced a monthly report in a temporary DB")
-    assert r.production_logs() == operational_before
-    record("Operational diagnostic files stayed unchanged throughout the install test")
+    assert not any(work.glob(witness.name+".*")), "Delivery test process attempted an operational log write"
+    record("The delivery test and its children made no operational diagnostic writes")
     print("RESULT",work/"RESULT.json")
 
 if __name__=="__main__":main()

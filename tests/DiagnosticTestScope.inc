@@ -8,16 +8,15 @@ internal static class DiagnosticTestScope
     {
         if (Environment.GetEnvironmentVariable("JINDAN_TEST_DIAGNOSTICS") == null)
             Environment.SetEnvironmentVariable("JINDAN_TEST_DIAGNOSTICS", Directory.CreateTempSubdirectory("jindan-test-").FullName);
-        var appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var folders = new[] { Path.Combine(appData,"Deojon","Jindan","diagnostics"), Path.Combine(appData,"ReportStudio","logs"), Path.Combine(appData,"Deojon","Jindan","Wpf","diagnostics") };
-        string[] Snapshot() => folders.Where(Directory.Exists).SelectMany(f => Directory.EnumerateFiles(f, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint })).Order()
-            .Select(p => p + ":" + new FileInfo(p).Length + ":" + File.GetLastWriteTimeUtc(p).Ticks).ToArray();
-        var before = Snapshot();
+        var witness = Environment.GetEnvironmentVariable("JINDAN_TEST_WRITE_WITNESS");
+        if (string.IsNullOrEmpty(witness))
+        {
+            witness = Path.Combine(Directory.CreateTempSubdirectory("jindan-write-audit-").FullName,"attempt");
+            Environment.SetEnvironmentVariable("JINDAN_TEST_WRITE_WITNESS",witness);
+        }
         Verify = () => {
-            if (!before.SequenceEqual(Snapshot())) {
-                Console.Error.WriteLine("Operating diagnostic files changed during an isolated test.");
-                throw new InvalidOperationException("Diagnostic test isolation failed.");
-            }
+            if (Directory.EnumerateFiles(Path.GetDirectoryName(witness)!,Path.GetFileName(witness)+".*").Any())
+                throw new InvalidOperationException("The test process tree attempted to write operational diagnostics.");
         };
         AppDomain.CurrentDomain.ProcessExit += (_, _) => { try { Verify(); } catch (InvalidOperationException) { Environment.ExitCode = 1; } };
     }

@@ -129,7 +129,7 @@ public static class DiagnosticLog
                 var date=DateOnly.FromDateTime(now.Date);
                 if(stream==null||day!=date||stream.Length>=2*1024*1024)
                 {
-                    stream?.Dispose();stream=null;day=date;directory??=DirectoryPath;Directory.CreateDirectory(directory);
+                    stream?.Dispose();stream=null;day=date;directory??=DirectoryPath;DiagnosticWriteBoundary.Check(directory);Directory.CreateDirectory(directory);
                     retentionError = Prune(directory, now);
                     stream=new FileStream(Path.Combine(directory,$"{now:yyyy-MM-dd}_{App}_{RunId:N}_{Guid.NewGuid():N}.jsonl"),FileMode.CreateNew,FileAccess.Write,FileShare.Read);
                     Repeats.Clear();
