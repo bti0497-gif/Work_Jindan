@@ -696,23 +696,23 @@
     },
     {
       "path": "backend/DeojonTechStudio.Api/obj/Debug/net8.0/DeojonTechStudio.Api.csproj.CoreCompileInputs.cache",
-      "sha256": "8ad046724b1fc4dffd109ac78313ec13e446dc30fe1737943ebeb795d524b4cf",
+      "sha256": "a84fc27254438e2d2adb748b6c2a5568c0ad0c1a7b2a3ce6e22d07624fd3f002",
       "bytes": 66
     },
     {
       "path": "backend/DeojonTechStudio.Api/obj/Debug/net8.0/DeojonTechStudio.Api.csproj.FileListAbsolute.txt",
-      "sha256": "bccfda051217c2e1dc6c09ccd9d15820f9750baf68a9afe123d6540b3ba23f22",
-      "bytes": 12708
+      "sha256": "977a9f275f41cb83bcc2682d432b9a85cdb8989c2c480ad43147810f0f0a0ce1",
+      "bytes": 15425
     },
     {
       "path": "backend/DeojonTechStudio.Api/obj/Debug/net8.0/DeojonTechStudio.Api.genruntimeconfig.cache",
-      "sha256": "9afabd559c6b7de14f100f8b9a29a5155405a44d189ae735afb89cd5dc1113c1",
+      "sha256": "840c046c525bedb5e888a6f691f0bb568bc132b460be96dacca5e61144890925",
       "bytes": 66
     },
     {
       "path": "backend/DeojonTechStudio.Api/obj/Debug/net8.0/DeojonTechStudio.Api.sourcelink.json",
-      "sha256": "36b2f970aa758a626c252663d9ae189911771e222c66f1a2df4f7cc1f4442161",
-      "bytes": 139
+      "sha256": "96a966ab5b9f1592a1d3bd2ee548e50ae74195013159c142d5c822e8181d1379",
+      "bytes": 134
     },
     {
       "path": "backend/DeojonTechStudio.Api/obj/Debug/net8.0/ThezoneTechStudio.Api.MvcApplicationPartsAssemblyInfo.cache",
@@ -726,43 +726,43 @@
     },
     {
       "path": "backend/DeojonTechStudio.Api/obj/Debug/net8.0/ThezoneTechStudio.Api.dll",
-      "sha256": "eca975018be00feb92fd626bddfea89ccbb53cc53623b807af1c1d8626680428",
-      "bytes": 150528
+      "sha256": "b387bc88f71c59e73e6c80348e7bb8d1421e66915fcaa9e54f2510589cff6e2d",
+      "bytes": 156672
     },
     {
       "path": "backend/DeojonTechStudio.Api/obj/Debug/net8.0/ThezoneTechStudio.Api.pdb",
-      "sha256": "691876efa9c49854b8260113d98519f6ca5ac302ab73dcec4fd0904c44abead7",
-      "bytes": 51908
+      "sha256": "e7e2f02b03edcf37ade2d9719ea79dfb2a6c893f85673025ac3414185895f9e3",
+      "bytes": 54100
     },
     {
       "path": "backend/DeojonTechStudio.Api/obj/Debug/net8.0/apphost.exe",
-      "sha256": "c8cf78e53c93be34bf90928cf4f0b771c14ed4916c65ea2aee1bef78c33ffa6a",
+      "sha256": "67a5d781810dc253dca2c4427f221c0e6486f49a98839c3571d1ff8ee6eed8ec",
       "bytes": 152064
     },
     {
       "path": "backend/DeojonTechStudio.Api/obj/Debug/net8.0/ref/ThezoneTechStudio.Api.dll",
-      "sha256": "a7287fcf2af5c9a843490bce5aa65669d5bd4864cda352b93a6ee5628554c642",
-      "bytes": 35328
+      "sha256": "12602aa6d72d3e0cd8d23789220a7097c05b1b2d0d3b0ca1aa1e90d84142e5df",
+      "bytes": 35840
     },
     {
       "path": "backend/DeojonTechStudio.Api/obj/Debug/net8.0/refint/ThezoneTechStudio.Api.dll",
-      "sha256": "a7287fcf2af5c9a843490bce5aa65669d5bd4864cda352b93a6ee5628554c642",
-      "bytes": 35328
+      "sha256": "12602aa6d72d3e0cd8d23789220a7097c05b1b2d0d3b0ca1aa1e90d84142e5df",
+      "bytes": 35840
     },
     {
       "path": "backend/DeojonTechStudio.Api/obj/Debug/net8.0/rjsmcshtml.dswa.cache.json",
-      "sha256": "bec9e64fcffb438bd97dc75a7acb6001c9c72c0460e3b8f684e86b96d400d758",
-      "bytes": 572
+      "sha256": "965e06b9a0a3bd6cb14512216620ac2e7ae1689587250281daa8a9b264275856",
+      "bytes": 562
     },
     {
       "path": "backend/DeojonTechStudio.Api/obj/Debug/net8.0/rjsmrazor.dswa.cache.json",
-      "sha256": "791daca6b25ec46cdfddb33cc2ec0ccddb6c2327180725674a3179aa58be1efb",
-      "bytes": 572
+      "sha256": "a8c77f4ab10c0f2adf1ef6db9159842a229cbaeb9f6953c78edb8cb707c7a9c5",
+      "bytes": 562
     },
     {
       "path": "backend/DeojonTechStudio.Api/obj/Debug/net8.0/rpswa.dswa.cache.json",
-      "sha256": "bd8b88aec08568bbc92d64001e8fe8e16bfa184e237fba4395a51ca08640ec13",
-      "bytes": 374
+      "sha256": "4d9ebb6b3da1cf71c69ec9cec19216c31120c400c7c50726bdeeac3471f91fc6",
+      "bytes": 369
     },
     {
       "path": "backend/DeojonTechStudio.Api/obj/Debug/net8.0/staticwebassets.build.endpoints.json",
@@ -3106,8 +3106,8 @@
     },
     {
       "path": "winforms/WorkJindan.WinForms/obj/Debug/net8.0-windows/WorkJindan.WinForms.csproj.AssemblyReference.cache",
-      "sha256": "e6b87e5b69cdb4dca27ff91a39e9e282e810d8ef8f72c56af5cfefdcf4a96dc4",
-      "bytes": 1947
+      "sha256": "065a9e5ff37469f8e766ef7523820e68c47606aaf8b9d65f187eb6dc2c18672b",
+      "bytes": 4646
     },
     {
       "path": "winforms/WorkJindan.WinForms/obj/WorkJindan.WinForms.csproj.nuget.dgspec.json",
