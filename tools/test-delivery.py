@@ -12,8 +12,11 @@ import xml.etree.ElementTree as ET
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives import serialization
 import release as r
+from test_oauth_drive import FakeDrive
+import atexit
+import socket
 
-def collect_update_logs(work, collector):
+def collect_update_logs(work, collector, drive, installation):
     # Repack the synthetic run's closed JSONL segments into one batch for the fake Drive.
     logs = sorted((work / "logs").glob("????-??-??_host_*.jsonl"))
     if not logs:
@@ -24,7 +27,20 @@ def collect_update_logs(work, collector):
         for segment in logs:
             target.write(segment.read_bytes().rstrip() + b"\n")
     remote = work / "fake-log-drive"
-    r.sdk(r.HOST, "run", "--project", "tests/DeliveryLogUpload", "-c", "Release", "--", spool, remote)
+    r.sdk(r.HOST, "build", "tests/DeliveryLogUpload", "-c", "Release")
+    sender = ["dotnet", r.HOST/"tests/DeliveryLogUpload/bin/Release/net10.0/DeliveryLogUpload.dll", spool, installation]
+    for failure in ("refresh", "denied"):
+        drive.failure = failure
+        r.run([*sender, "pending"])
+        assert not list(spool.glob("*.sent")) and not remote.exists()
+    drive.failure = None
+    with socket.socket() as offline:
+        offline.bind(("127.0.0.1", 0))
+        r.run([*sender, "pending"], env={**os.environ, "JINDAN_TEST_DRIVE_PORT": str(offline.getsockname()[1])})
+    assert spool.joinpath(logs[0].name).is_file() and not remote.exists()
+    r.run([*sender, "sent"])
+    r.run([*sender, "sent"])
+    assert len(list(remote.rglob("*.jsonl"))) == 1
     proc = r.run(["node", "--experimental-sqlite", collector / "test-jindan.cjs", remote],
                  stdout=subprocess.PIPE)
     (work / "collector.json").write_bytes(proc.stdout)
@@ -109,7 +125,15 @@ def main():
     before=untouched()
     candidate=work/"candidate/modules/login"
     replace_entry("login",candidate,make_login(newer,work/"login-v2"),newer)
-    staged=work/"release";staged.mkdir(); fake=work/"fake-drive";fake.mkdir()
+    staged=work/"release";staged.mkdir()
+    drive=FakeDrive(work/"fake-log-drive")
+    atexit.register(drive.close)
+    os.environ["JINDAN_TEST_DRIVE_PORT"]=str(drive.port)
+    config=drive.setup(work)
+    (payload/"config").mkdir(exist_ok=True)
+    r.copy_one(config,payload/"config/diagnostic-drive.json")
+    record("Moved app-created folders remain readable with drive.file, without a Drive write during drive-check")
+    publish=drive.publisher().publish
     def add(module,directory,old,new):
         return r.package_transition(directory.parent.parent,module,old,new,staged,versions["contracts"])
     candidate_records = {**records, "login": r.digest(candidate/"module.json")}
@@ -117,24 +141,45 @@ def main():
     assert r.changed_payloads(records,candidate_records)=={"login"}
     patch=add("login",candidate,initial,newer)
     sign([{**patch,"minimumHostContract":"1.99.0.0"}],staged)
-    r.publish(staged,fake);tool("stage",payload,fake);tool("activate",payload,ok=False)
+    publish(staged);tool("stage",payload);tool("activate",payload,ok=False)
     assert r.read(login/"module.json")["version"]==initial
     record("Refused a signed module requiring an unavailable host contract")
     sign([patch],staged)
-    r.publish(staged,fake)
+    publish(staged)
     def wait_for(path,proc,seconds=300):
         end=time.monotonic()+seconds
         while time.monotonic()<end and proc.poll() is None:
             if path.exists(): return
             time.sleep(.15)
         raise RuntimeError("Timed out waiting for "+path.name)
-    def normal_run(version,expect_pending):
+    def check_failures():
+        count = 0
+        for path in diag.glob("*.jsonl"):
+            for line in path.read_text(encoding="utf-8").splitlines():
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:  # writer may still have a partial line
+                    continue
+                if event["event"] == "update.check" and event["phase"] == "failure":
+                    count += 1
+        return count
+
+    def normal_run(version,expect_pending,expected_failure=False,port=None):
+        failures = check_failures() if expected_failure else 0
+        env = {**os.environ, "JINDAN_TEST_DRIVE_PORT": str(port or drive.port)}
         (diag/"fixture-close").unlink(missing_ok=True)
         opened=diag/"fixture-open";opened.unlink(missing_ok=True)
-        proc=subprocess.Popen([str(payload/"launcher/Jindan.Update.Tool.exe"),"installed",str(payload),str(fake)])
+        proc=subprocess.Popen([str(payload/"launcher/Jindan.Update.Tool.exe"),"installed",str(payload)], env=env)
         try:
             wait_for(opened,proc)
             assert opened.read_text()==version
+            if expected_failure:
+                deadline = time.monotonic()+45
+                while check_failures() == failures:
+                    if time.monotonic() >= deadline or proc.poll() is not None:
+                        raise RuntimeError("Missing background update failure while shell is open")
+                    time.sleep(.15)
+                assert not (payload/".delivery/pending.json").exists()
             if expect_pending:
                 wait_for(payload/".delivery/pending.json",proc)
                 assert r.read(login/"module.json")["version"]==initial
@@ -146,6 +191,14 @@ def main():
                 # Stop only the supervisor and descendants spawned by this disposable QA run.
                 subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
                 proc.wait(timeout=30)
+    for failure in ("refresh", "denied"):
+        drive.failure = failure
+        normal_run(initial,False,expected_failure=True)
+    drive.failure = None
+    with socket.socket() as offline:
+        offline.bind(("127.0.0.1", 0))
+        normal_run(initial,False,expected_failure=True,port=offline.getsockname()[1])
+    record("Login UI remained usable and closed normally during refresh rejection, access denial and offline update checks")
     normal_run(initial,True)
     assert r.read(login/"module.json")["version"]==newer
     normal_run(newer,False)
@@ -156,27 +209,28 @@ def main():
     second=work/"next/modules/login"
     replace_entry("login",second,make_login(later,work/"login-v3"),later)
     patch3=add("login",second,newer,later)
-    sign([patch3],staged);r.publish(staged,fake)
-    signed=r.read(fake/"channel.json");sig=signed["signature"]
+    sign([patch3],staged);publish(staged)
+    index=drive.file("channel.json")
+    signed=json.loads(index["data"]);sig=signed["signature"]
     signed["signature"]=("A" if sig[0]!="A" else "B")+sig[1:]
-    r.write(fake/"channel.json",signed);tool("stage",payload,fake,ok=False)
+    drive.store({},json.dumps(signed).encode(),index["id"]);tool("stage",payload,ok=False)
     record("Rejected a corrupted signature before download")
-    r.publish(staged,fake)
-    target=fake/(patch3["archiveSha256"]+".zip")
-    with target.open("r+b") as f:f.write(b"BAD")
-    tool("stage",payload,fake,ok=False)
+    publish(staged)
+    target=drive.file(patch3["archiveSha256"]+".zip")
+    drive.store({}, b"BAD"+target["data"][3:],target["id"])
+    tool("stage",payload,ok=False)
     assert r.read(login/"module.json")["version"]==newer
     record("Rejected corrupted ZIP and preserved active DLL")
-    r.publish(staged,fake);tool("stage",payload,fake);tool("activate",payload)
-    sign([patch],staged);r.publish(staged,fake);tool("stage",payload,fake,ok=False)
+    publish(staged);tool("stage",payload);tool("activate",payload)
+    sign([patch],staged);publish(staged);tool("stage",payload,ok=False)
     assert r.read(login/"module.json")["version"]==later
     record("Rejected signed v2 on v3")
 
     broken=work/"broken/modules/login"
     unhealthy=make_login(r.bumped(later),work/"login-unhealthy",broken=True)
     replace_entry("login",broken,unhealthy,r.bumped(later))
-    bad=add("login",broken,later,r.bumped(later));sign([bad],staged);r.publish(staged,fake)
-    tool("stage",payload,fake);tool("activate",payload,ok=False)
+    bad=add("login",broken,later,r.bumped(later));sign([bad],staged);publish(staged)
+    tool("stage",payload);tool("activate",payload,ok=False)
     assert r.digest(login/"module.json")==patch3["manifestSha256"]
     r.run(["dotnet",host,"--release-health"],timeout=60)
     record("Failed real WPF module health triggered coordinator rollback and old health passed")
@@ -196,7 +250,7 @@ def main():
         if declared: file["assemblyVersion"]=declared
     r.write(full/"module.json",data)
     old_hash=r.digest(host);host_update=add("host",full,versions["host"],newhost)
-    sign([host_update],staged);r.publish(staged,fake);tool("stage",payload,fake);tool("activate",payload)
+    sign([host_update],staged);publish(staged);tool("stage",payload);tool("activate",payload)
     assert r.digest(host)!=old_hash and r.read(host.parent/"module.json")["version"]==newhost
     tool("verify-image",payload)
     record("Full host update changed the actual managed entry, passed health and image verification")
@@ -206,9 +260,9 @@ def main():
     phases={e["event"] for e in rows}
     assert {"update.check","update.download","update.verify","update.apply","update.rollback"}<=phases
     record("Update phases, failure and rollback present in isolated schema logs")
-    summary = collect_update_logs(work,args.collector)
+    summary = collect_update_logs(work,args.collector,drive,payload)
     assert summary["failures"] > 0 and summary["events"] >= len(rows)
-    record("Real diagnostic sender, fake Drive and archive collector produced a monthly report in a temporary DB")
+    record("Refresh rejection, access denial and offline kept logs pending; retry through OAuth fake Drive and archive collector produced a monthly report in a temporary DB")
     assert r.production_logs() == operational_before
     record("Operational diagnostic files stayed unchanged throughout the install test")
     print("RESULT",work/"RESULT.json")
