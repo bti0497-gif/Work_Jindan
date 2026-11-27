@@ -5,6 +5,7 @@ public sealed record DriveScope(string UserId, string ProjectId, string RootId);
 public sealed record DriveEntry(string Id, string Name, string MimeType, long Size = 0, DateTimeOffset? ModifiedTime = null)
 {
     public const string FolderMime = "application/vnd.google-apps.folder";
+    public string? ModifiedBy { get; init; }
     public bool IsFolder => MimeType == FolderMime;
 }
 public sealed record DriveListing(DriveScope Scope, string FolderId, IReadOnlyList<DriveEntry> Entries);

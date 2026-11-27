@@ -5,7 +5,7 @@ using Jindan.Infrastructure.Cloud;
 
 namespace Jindan.Startup.Server;
 
-public sealed class FirebaseStartupServer(CloudReadService71 cloud, ServerSettings75 settings) : IStartupServer, IProjectFileServer
+public sealed class FirebaseStartupServer(CloudReadService71 cloud, ServerSettings75 settings) : IStartupServer, IProjectFileServer, IProjectWorkspaceFactory
 {
     public bool IsAuthenticated => cloud.Status.BoardConnected && Member is not null;
     public string CurrentServerId => settings.ProjectId;
@@ -45,6 +45,13 @@ public sealed class FirebaseStartupServer(CloudReadService71 cloud, ServerSettin
         if (existing.Name != input.Name.Trim() || existing.StartDate != input.Start.ToString("yyyy-MM-dd") || existing.EndDate != input.End.ToString("yyyy-MM-dd") || existing.Description != input.Description)
             throw new CloudConnectionException("PROJECT_REQUEST_CONFLICT");
         return existing;
+    }
+    public IProjectWorkspace OpenWorkspace(ProjectChoice choice, ProjectFile77 manifest)
+    {
+        if (!IsAuthenticated || choice.Id != manifest.Project.Id || manifest.Server.ProjectId != CurrentServerId)
+            throw new CloudConnectionException("PROJECT_NOT_AVAILABLE");
+        var actor = Member;
+        return new ProjectWorkspace(choice, manifest, cloud, () => IsAuthenticated && ReferenceEquals(Member, actor));
     }
     public void Disconnect() { Member = null; cloud.Disconnect(); }
     public async Task<ProjectFile77> ExportProjectFileAsync(string projectId, CancellationToken ct)

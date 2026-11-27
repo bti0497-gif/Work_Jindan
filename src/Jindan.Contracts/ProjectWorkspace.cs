@@ -1,0 +1,15 @@
+using Jindan.Contracts.Drive;
+
+namespace Jindan.Contracts;
+
+public interface IProjectWorkspace : IDisposable
+{
+    WorkRecord Project { get; }
+    bool HasDriveRoot { get; }
+    bool DriveConnected { get; }
+    Task<IReadOnlyList<WorkRecord>> ProcessesAsync(CancellationToken ct);
+    Task<int> PersonalTaskCountAsync(DateOnly day, CancellationToken ct);
+    Task ConnectAsync(string clientId, string clientSecret, CancellationToken ct);
+    Task<IReadOnlyList<DriveEntry>> FilesAsync(string? folder, CancellationToken ct);
+    Task DownloadAsync(string file, Stream output, CancellationToken ct);
+}
