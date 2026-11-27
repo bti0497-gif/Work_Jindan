@@ -12,11 +12,29 @@ using Jindan.Modules.Processes;
 using Jindan.Modules.Photos;
 using Jindan.Modules.Files;
 
-internal static class ProjectWorkspaceChecks
+internal static partial class ProjectWorkspaceChecks
 {
-    private sealed class Fixture : IProjectWorkspace
+    private sealed class Fixture : IProjectWorkspace, IProjectDriveWrites
     {
         internal byte[] Image=[];
+        internal readonly TaskCompletionSource Uploaded=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal string? MovedTo,NewFolder;
+        internal string FolderName="현장 사진";
+        public IProjectDriveWrites Writes=>this;
+        public Task CreateFolderAsync(string? parent,string name,CancellationToken ct){NewFolder=name;return Task.CompletedTask;}
+        public Task TrashAsync(string item,CancellationToken ct)=>throw new NotSupportedException();
+        public Task RenameAsync(string item,string name,CancellationToken ct){FolderName=name;return Task.CompletedTask;}
+        public Task MoveAsync(string item,string? parent,CancellationToken ct){MovedTo=parent;return Task.CompletedTask;}
+        public async Task UploadAsync(string? parent,string name,Stream input,IProgress<long>? progress,CancellationToken ct){
+            progress?.Report(input.Length/2);await Uploaded.Task.WaitAsync(ct);
+        }
+        internal static byte[] Pdf(){
+            string[] objects=["<< /Type /Catalog /Pages 2 0 R >>","<< /Type /Pages /Count 1 /Kids [3 0 R] >>","<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 120] /Contents 4 0 R /Resources << >> >>","<< /Length 15 >>\nstream\n0 0 60 50 re f\nendstream"];
+            var text=new System.Text.StringBuilder("%PDF-1.4\n");var offsets=new List<int>();
+            for(int i=0;i<objects.Length;i++){offsets.Add(text.Length);text.Append($"{i+1} 0 obj\n{objects[i]}\nendobj\n");}
+            var xref=text.Length;text.Append("xref\n0 5\n0000000000 65535 f \n");foreach(var offset in offsets)text.Append($"{offset:0000000000} 00000 n \n");
+            text.Append($"trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF");return System.Text.Encoding.ASCII.GetBytes(text.ToString());
+        }
         public WorkRecord Project => new("project","projects",null,"fixture",1,false,new(){["title"]="합성 하수처리장 기술진단",["startDate"]="2026-10-01",["endDate"]="2026-12-31"});
         public bool HasDriveRoot=>true;
         public bool DriveConnected=>true;
@@ -25,9 +43,9 @@ internal static class ProjectWorkspaceChecks
         public Task<IReadOnlyList<WorkRecord>> ProcessesAsync(CancellationToken ct)=>Task.FromResult<IReadOnlyList<WorkRecord>>(
             [new("p1","processes","project","fixture",1,false,new(){["title"]="전기설비 현장 진단",["startDate"]="2026-10-05",["endDate"]="2026-11-15",["isCompleted"]="true"})]);
         public Task<IReadOnlyList<DriveEntry>> FilesAsync(string? folder,CancellationToken ct)=>Task.FromResult<IReadOnlyList<DriveEntry>>(folder==null?
-            [new("photos","현장 사진",DriveEntry.FolderMime),new("report","진단 일정.pdf","application/pdf",1024,DateTimeOffset.UnixEpoch){ModifiedBy="시험 작성자"}]:
+            [new("photos",FolderName,DriveEntry.FolderMime),new("report","진단 일정.pdf","application/pdf",1024,DateTimeOffset.UnixEpoch){ModifiedBy="시험 작성자"}]:
             [new("image","설비 배치.png","image/png",Image.Length){ModifiedBy="시험 작성자"}]);
-        public Task DownloadAsync(string id,Stream output,CancellationToken ct)=>id=="image"?output.WriteAsync(Image,ct).AsTask():throw new InvalidDataException();
+        public Task DownloadAsync(string id,Stream output,CancellationToken ct)=>output.WriteAsync(id=="image"?Image:Pdf(),ct).AsTask();
         public void Dispose(){}
     }
     private static IEnumerable<T> All<T>(DependencyObject root) where T:DependencyObject
@@ -38,6 +56,8 @@ internal static class ProjectWorkspaceChecks
     }
     public static void Run(Action<bool,string> check,string output)
     {
+        var originalContext=SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
         using var workspace=new Fixture();
         var visual=new DrawingVisual();
         using(var dc=visual.RenderOpen()){
@@ -63,7 +83,7 @@ internal static class ProjectWorkspaceChecks
         check(All<TextBlock>(overview).Any(t=>t.Text.Contains("전기설비")) && All<TextBlock>(overview).Any(t=>t.Text.Contains("오늘 내 할 일   2")) &&
             All<Image>(overview).Any(i=>i.Source!=null),"project dashboard composes process, private task and photo module views");
         Capture(overview,"project-dashboard");
-        var explorer=new ProjectExplorer(workspace);window.Content=explorer;Layout();
+        var explorer=new ProjectExplorer(workspace,Path.GetFullPath("artifacts/report-studio-package"));window.Content=explorer;Layout();
         var list=All<ListView>(explorer).Single();
         check(list.Items.Count==2,"explorer lists the selected project root");
         list.SelectedIndex=1;Layout();
@@ -71,6 +91,6 @@ internal static class ProjectWorkspaceChecks
         var root=(TreeViewItem)All<TreeView>(explorer).Single().Items[0];
         ((TreeViewItem)root.Items[0]).IsSelected=true;Layout();list.SelectedIndex=0;Layout();
         check(list.Items.Count==1 && All<Image>(explorer).Any(i=>i.Source!=null),"tree navigation updates the folder, selection and image preview");
-        Capture(explorer,"project-files");window.Close();
+        Capture(explorer,"project-files");ExerciseExplorer(explorer,list,workspace,root,Layout,check);window.Close();explorer.Dispose();SynchronizationContext.SetSynchronizationContext(originalContext);
     }
 }

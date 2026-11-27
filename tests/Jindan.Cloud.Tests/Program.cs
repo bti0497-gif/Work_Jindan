@@ -77,6 +77,7 @@ File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, ModuleCatalog
 try { ModuleCatalog.Verify(package, new ModuleTrustPolicy([ModuleCatalog.Hash(manifestPath)])); throw new Exception("Unknown host capability accepted"); } catch (PackageException error) { Check(error.Code == "INCOMPATIBLE", "Required host capability mismatch rejected"); }
 File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest with { RequiredHostCapabilities = ["cloud-read/71"] }, ModuleCatalog.JsonOptions));
 Check(ModuleCatalog.Verify(package, new ModuleTrustPolicy([ModuleCatalog.Hash(manifestPath)])).Manifest.Version == "1.0.1", "Cloud module capability accepted by new host");
+await ProjectDriveWriteChecks.Run(Check,Path.Combine(folder,"test-session"));
 await StartupChecks75.Run(Check);
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed = 0, realCloudRequests = 0 }));
 
