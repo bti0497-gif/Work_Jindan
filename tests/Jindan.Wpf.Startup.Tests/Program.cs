@@ -30,7 +30,7 @@ internal static class Program
     {
         try
         {
-            Directory.CreateDirectory(Output); ServerChecks().GetAwaiter().GetResult(); ModelChecks().GetAwaiter().GetResult(); ProjectFileChecks77.Run(Check, Output).GetAwaiter().GetResult(); ProjectCatalogChecks78.Run(Check, Output); UiChecks();
+            Directory.CreateDirectory(Output); ManagementServerChecks.Run(Check).GetAwaiter().GetResult(); ServerChecks().GetAwaiter().GetResult(); ModelChecks().GetAwaiter().GetResult(); ProjectFileChecks77.Run(Check, Output).GetAwaiter().GetResult(); ProjectCatalogChecks78.Run(Check, Output); UiChecks();
             Console.WriteLine($"PASS TOTAL {passed}; synthetic requests only; no company server writes"); return 0;
         }
         catch (Exception error) { Console.Error.WriteLine(error); return 1; }
@@ -101,6 +101,7 @@ internal static class Program
         application.Resources = new ResourceDictionary { Source = new Uri("pack://application:,,,/Jindan.Wpf.Shared;component/CompactTheme.xaml") };
         Branding.ApplyAccent();
         ProjectWorkspaceChecks.Run(Check,Output);
+        ProjectWorkspaceChecks.ManagementScreens(Check);
         using var server = new FakeServer();
         var context = new StartupUiContext(Path.Combine(Output, "ui-id.json")) { ConfirmExit = _ => false };
         var shell = new MainWindow(server, context, new StartupModuleLoader(AppContext.BaseDirectory));

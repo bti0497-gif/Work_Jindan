@@ -58,7 +58,8 @@ internal static partial class ProjectWorkspaceChecks
             var xref=text.Length;text.Append("xref\n0 5\n0000000000 65535 f \n");foreach(var offset in offsets)text.Append($"{offset:0000000000} 00000 n \n");
             text.Append($"trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF");return System.Text.Encoding.ASCII.GetBytes(text.ToString());
         }
-        public WorkRecord Project => new("project","projects",null,"fixture",1,false,new(){["title"]="합성 하수처리장 기술진단",["startDate"]="2026-10-01",["endDate"]="2026-12-31"});
+        internal string ManagedTitle="합성 하수처리장 기술진단";
+        public WorkRecord Project => new("project","projects",null,"fixture",1,false,new(){["title"]=ManagedTitle,["startDate"]="2026-10-01",["endDate"]="2026-12-31"});
         public bool HasDriveRoot=>true;
         public bool DriveConnected=>true;
         public Task ConnectAsync(string id,string secret,CancellationToken ct)=>throw new Exception("fixture must not authenticate");

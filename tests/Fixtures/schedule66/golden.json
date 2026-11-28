@@ -198,5 +198,71 @@
         "isValid": true
       }
     }
+  ],
+  "projectVectors": [
+    {
+      "project": {
+        "id": "project",
+        "startDate": "2026-10-01",
+        "endDate": "2026-11-20"
+      },
+      "processes": [],
+      "today": "2026-11-05",
+      "expected": 69
+    },
+    {
+      "project": {
+        "id": "project",
+        "startDate": "2026-10-01",
+        "endDate": "2026-11-20"
+      },
+      "processes": [
+        {
+          "projectId": "other",
+          "startDate": "2026-11-06",
+          "endDate": "2026-11-20"
+        }
+      ],
+      "today": "2026-11-05",
+      "expected": 69
+    },
+    {
+      "project": {
+        "id": "project",
+        "startDate": "2026-10-01",
+        "endDate": "2026-11-20"
+      },
+      "processes": [
+        {
+          "projectId": "project",
+          "startDate": "2026-11-01",
+          "endDate": "2026-11-05"
+        },
+        {
+          "projectId": "project",
+          "startDate": "2026-11-05",
+          "endDate": "2026-11-05"
+        },
+        {
+          "projectId": "project"
+        }
+      ],
+      "today": "2026-11-05",
+      "expected": 40
+    },
+    {
+      "project": {
+        "id": "project",
+        "startDate": "2026-10-01",
+        "endDate": "2026-11-20"
+      },
+      "processes": [
+        {
+          "projectId": "project"
+        }
+      ],
+      "today": "2026-11-05",
+      "expected": 0
+    }
   ]
 }
