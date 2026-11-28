@@ -2,6 +2,11 @@
   "version": 1,
   "dependencies": {
     "net10.0-windows7.0": {
+      "Microsoft.Web.WebView2": {
+        "type": "Transitive",
+        "resolved": "1.0.4314.35",
+        "contentHash": "x5MFf2W03xueU1mMNvivXfHSsQ+ODo7vJ36qw/dLtU5Gs+8d7+7N7zzmNNDoT3ffosmcvZNBtUnlzyiDUuBkSQ=="
+      },
       "WPF-UI": {
         "type": "Transitive",
         "resolved": "4.3.0",
@@ -44,6 +49,14 @@
           "Jindan.Contracts": "[1.0.0, )"
         }
       },
+      "jindan.modules.board": {
+        "type": "Project",
+        "dependencies": {
+          "Jindan.Desktop.Contracts": "[1.0.0, )",
+          "Jindan.Wpf.Shared": "[1.0.0, )",
+          "Microsoft.Web.WebView2": "[1.0.4314.35, )"
+        }
+      },
       "jindan.modules.dashboard": {
         "type": "Project",
         "dependencies": {
@@ -57,6 +70,13 @@
         "dependencies": {
           "Jindan.Desktop.Contracts": "[1.0.0, )",
           "Jindan.Infrastructure": "[1.0.0, )",
+          "Jindan.Wpf.Shared": "[1.0.0, )"
+        }
+      },
+      "jindan.modules.members": {
+        "type": "Project",
+        "dependencies": {
+          "Jindan.Desktop.Contracts": "[1.0.0, )",
           "Jindan.Wpf.Shared": "[1.0.0, )"
         }
       },
@@ -112,8 +132,10 @@
       "jindan.wpf.desktop": {
         "type": "Project",
         "dependencies": {
+          "Jindan.Modules.Board": "[1.0.0, )",
           "Jindan.Modules.Dashboard": "[1.0.0, )",
           "Jindan.Modules.Files": "[1.0.0, )",
+          "Jindan.Modules.Members": "[1.0.0, )",
           "Jindan.Modules.Photos": "[1.0.0, )",
           "Jindan.Modules.Processes": "[1.0.0, )",
           "Jindan.Modules.Projects": "[1.0.0, )",

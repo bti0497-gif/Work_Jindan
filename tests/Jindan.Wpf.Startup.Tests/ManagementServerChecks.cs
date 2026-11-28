@@ -6,7 +6,7 @@ using Jindan.Contracts;
 using Jindan.Contracts.Cloud;
 using Jindan.Infrastructure.Cloud;
 
-internal sealed class ManagementServerChecks : HttpMessageHandler
+internal sealed partial class ManagementServerChecks : HttpMessageHandler
 {
     readonly Dictionary<string,JsonObject> docs=[];
     string person="member";bool admin,active=true,offline,race;
@@ -14,6 +14,7 @@ internal sealed class ManagementServerChecks : HttpMessageHandler
     static HttpResponseMessage Reply(object value)=>new(HttpStatusCode.OK){Content=JsonContent.Create(value)};
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct){
         var path=request.RequestUri!.AbsolutePath;
+        if(communityMode && await CommunityRequest(request,path,ct) is {} reply)return reply;
         if(path.Contains("signInWithPassword"))return Reply(new{idToken="fake",localId="uid-"+person,expiresIn="3600"});
         if(path.Contains("/jindan_members/"))return Reply(new{fields=new{person_id=new{stringValue=person},name=new{stringValue="합성 작성자"},userLevel=new{integerValue=admin?"0":"1"},isActive=new{booleanValue=active}}});
         if(path.EndsWith("documents:runQuery")){

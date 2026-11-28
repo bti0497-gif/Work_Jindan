@@ -26,11 +26,16 @@ internal static class Program
     static readonly string Output = Path.GetFullPath("artifacts/wpf76-tests");
     static void Check(bool success, string message) { if (!success) throw new Exception(message); passed++; Console.WriteLine("PASS " + message); }
     [STAThread]
-    static int Main()
+    static int Main(string[] args)
     {
         try
         {
-            Directory.CreateDirectory(Output); ManagementServerChecks.Run(Check).GetAwaiter().GetResult(); ServerChecks().GetAwaiter().GetResult(); ModelChecks().GetAwaiter().GetResult(); ProjectFileChecks77.Run(Check, Output).GetAwaiter().GetResult(); ProjectCatalogChecks78.Run(Check, Output); UiChecks();
+            if(args is ["--community-screens"]){
+                var application=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+                application.Resources=new ResourceDictionary{Source=new Uri("pack://application:,,,/Jindan.Wpf.Shared;component/CompactTheme.xaml")};
+                Branding.ApplyAccent();ProjectWorkspaceChecks.CommunityScreens(Check);return 0;
+            }
+            Directory.CreateDirectory(Output); ManagementServerChecks.Run(Check).GetAwaiter().GetResult(); ManagementServerChecks.CommunityTests(Check).GetAwaiter().GetResult(); ServerChecks().GetAwaiter().GetResult(); ModelChecks().GetAwaiter().GetResult(); ProjectFileChecks77.Run(Check, Output).GetAwaiter().GetResult(); ProjectCatalogChecks78.Run(Check, Output); UiChecks();
             Console.WriteLine($"PASS TOTAL {passed}; synthetic requests only; no company server writes"); return 0;
         }
         catch (Exception error) { Console.Error.WriteLine(error); return 1; }
@@ -104,6 +109,7 @@ internal static class Program
         ProjectWorkspaceChecks.ManagementScreens(Check);
         ProjectWorkspaceChecks.ProcessStatuses(Check);
         ProjectWorkspaceChecks.TaskScreens(Check);
+        ProjectWorkspaceChecks.CommunityScreens(Check);
         using var server = new FakeServer();
         var context = new StartupUiContext(Path.Combine(Output, "ui-id.json")) { ConfirmExit = _ => false };
         var shell = new MainWindow(server, context, new StartupModuleLoader(AppContext.BaseDirectory));
