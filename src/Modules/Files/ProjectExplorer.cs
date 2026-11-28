@@ -18,6 +18,7 @@ public sealed partial class ProjectExplorer : W.Grid, IDisposable
     readonly W.TextBox search=new(){Width=145,ToolTip="현재 폴더에서 이름 검색"};
     readonly W.TextBlock notice=Text(""), transfer=Text("");
     readonly W.TreeViewItem root;
+    readonly W.TreeViewItem trashNode=new(){Header="휴지통",HeaderTemplate=FolderTemplate(true),Margin=new(0,6,0,0)};
     readonly W.GridView columns=new();
     readonly CancellationTokenSource lifetime=new();
     readonly List<W.TreeViewItem> history=[];
@@ -46,18 +47,20 @@ public sealed partial class ProjectExplorer : W.Grid, IDisposable
         connection=BuildChrome();list.View=columns;
         Column("이름","Name",205);Column("수정한 날짜","ModifiedTime",132);Column("유형","Type",100);Column("크기","Size",78);
         list.ItemContainerStyle=RowStyle();
-        tree.SelectedItemChanged+=async(_,e)=>{if(e.NewValue is W.TreeViewItem folder && workspace.DriveConnected)await Safe(()=>LoadFolder(folder));};
+        tree.SelectedItemChanged+=async(_,e)=>{if(e.NewValue is W.TreeViewItem folder && folder!=trashNode && workspace.DriveConnected)await Safe(()=>LoadFolder(folder));};
         search.TextChanged+=(_,_)=>Filter();
         list.SelectionChanged+=async(_,_)=>await Safe(ShowDetails);
         list.MouseDoubleClick+=async(_,e)=>{if(RowAt(e.OriginalSource)!=null && !Editing) await Safe(OpenSelected);};
         WireInput();SetupEditing();
-        var navigation=new W.DockPanel();
         W.ScrollViewer.SetHorizontalScrollBarVisibility(tree,W.ScrollBarVisibility.Auto);
-        var trash=new W.TreeViewItem{Header="휴지통",HeaderTemplate=FolderTemplate(true),Focusable=true,Margin=new(0,6,0,0)};
-        trash.MouseLeftButtonUp+=async(_,e)=>{e.Handled=true;await Safe(OpenTrash);};
-        trash.PreviewKeyDown+=async(_,e)=>{if(e.Key==System.Windows.Input.Key.Enter){e.Handled=true;await Safe(OpenTrash);}};
-        W.DockPanel.SetDock(trash,W.Dock.Bottom);navigation.Children.Add(trash);navigation.Children.Add(tree);
-        Add(navigation,2,0);Add(Splitter(),2,1);Add(list,2,2);Add(Splitter(),2,3);
+        tree.Items.Add(trashNode);
+        async Task VisitTrash(){
+            if(workspace.DriveConnected)await Safe(OpenTrash);
+            if(current!=null && !current.IsSelected)Select(current);
+        }
+        trashNode.MouseLeftButtonUp+=async(_,e)=>{e.Handled=true;await VisitTrash();};
+        trashNode.PreviewKeyDown+=async(_,e)=>{if(e.Key==System.Windows.Input.Key.Enter){e.Handled=true;await VisitTrash();}};
+        Add(tree,2,0);Add(Splitter(),2,1);Add(list,2,2);Add(Splitter(),2,3);
         details.Margin=new(12,0,0,0);inspector.Content=details;Add(inspector,2,4);
         Loaded+=async(_,_)=>{
             if(workspace.HasDriveRoot && !workspace.DriveConnected)await Safe(async()=>{await workspace.ConnectConfiguredAsync(false,lifetime.Token);});

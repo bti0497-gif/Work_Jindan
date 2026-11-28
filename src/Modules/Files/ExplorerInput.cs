@@ -115,6 +115,7 @@ public sealed partial class ProjectExplorer
         foreach(var surface in new W.Control[]{list,tree}){
             surface.AllowDrop=true;
             surface.PreviewDragOver+=(_,e)=>{
+                if(surface==tree && Ancestor<W.TreeViewItem>(e.OriginalSource)==trashNode){e.Effects=SW.DragDropEffects.None;e.Handled=true;return;}
                 var over=RowAt(e.OriginalSource);var node=surface==tree?(SW.FrameworkElement?)Ancestor<W.TreeViewItem>(e.OriginalSource):over?.Content is DriveEntry{IsFolder:true}?over:null;
                 bool target=node!=null || surface==list && e.Data.GetDataPresent(SW.DataFormats.FileDrop);
                 bool copy=e.KeyStates.HasFlag(SW.DragDropKeyStates.ControlKey);
@@ -125,7 +126,7 @@ public sealed partial class ProjectExplorer
             surface.Drop+=async(_,e)=>{
                 e.Handled=true;DragHint(null,0,false);
                 var target=surface==tree?Ancestor<W.TreeViewItem>(e.OriginalSource):null;
-                if(surface==tree && target==null)return;
+                if(surface==tree && (target==null || target==trashNode)){e.Effects=SW.DragDropEffects.None;e.Handled=true;return;}
                 var over=RowAt(e.OriginalSource)?.Content as DriveEntry;
                 var folder=surface==tree?target!.Tag as string:over is {IsFolder:true}?over.Id:Folder;
                 if(e.Data.GetData(dragFormat) is DriveEntry[] group && (surface==tree || over is {IsFolder:true}))

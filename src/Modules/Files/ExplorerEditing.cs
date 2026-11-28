@@ -58,7 +58,7 @@ public sealed partial class ProjectExplorer
         var rows=new W.ListView{ItemsSource=await api.VersionsAsync(file.Id,ct)};var view=new W.GridView();
         foreach(var (title,key,format,width) in new[]{("버전","Revision","{0}",90),("수정한 날짜","Modified","{0:yyyy-MM-dd HH:mm}",165),("수정한 사람","ModifiedBy","{0}",125),("크기","Size","{0:N0} B",95)})
             view.Columns.Add(new W.GridViewColumn{Header=title,Width=width,DisplayMemberBinding=new SW.Data.Binding(key){StringFormat=format}});
-        rows.View=view;var panel=new W.DockPanel{Margin=new(12)};var actions=new W.WrapPanel();var status=Text("");
+        rows.View=view;var panel=new W.DockPanel{Margin=new(12),Background=SW.Media.Brushes.White};Theme(panel);var actions=new W.WrapPanel();var status=Text("");
         var dialog=new SW.Window{Owner=Owner,Title="버전 기록 · "+file.Name,Width=610,Height=380,Content=panel,WindowStartupLocation=SW.WindowStartupLocation.CenterOwner};
         W.DockPanel.SetDock(status,W.Dock.Bottom);panel.Children.Add(status);W.DockPanel.SetDock(actions,W.Dock.Bottom);panel.Children.Add(actions);panel.Children.Add(rows);
         void Command(string label,Func<DriveVersion,Task> run){

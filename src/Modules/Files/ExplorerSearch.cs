@@ -10,7 +10,7 @@ public sealed partial class ProjectExplorer
 {
     async Task ShowProjectSearch(){
         if(!workspace.DriveConnected)return;
-        var panel=new W.DockPanel{Margin=new(14)};
+        var panel=new W.DockPanel{Margin=new(14),Background=SW.Media.Brushes.White};Theme(panel);
         var filters=new W.WrapPanel();W.DockPanel.SetDock(filters,W.Dock.Top);panel.Children.Add(filters);
         var term=new W.TextBox{Text=search.Text,MinWidth=140};var type=new W.ComboBox{ItemsSource=new[]{"전체","PDF","한글","엑셀","이미지","CAD","폴더"},SelectedIndex=0};
         var from=new W.DatePicker{Width=125};var through=new W.DatePicker{Width=125};var editor=new W.TextBox{MinWidth=95};
