@@ -210,7 +210,7 @@ public sealed partial class CloudReadService71 : ICloudReadService
         }
         if(parts.Length>1)entries=entries.DistinctBy(e=>e.Id).ToList();
         DriveBoundary.Entries(entries);
-        if(term!=null)return entries.Where(DriveBoundary.Visible).ToArray();
+        if(term!=null && !known.ContainsKey(folderId))return entries.Where(DriveBoundary.Visible).ToArray();
         children[folderId] = entries.Where(DriveBoundary.Visible).Select(e => e.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var entry in entries.Where(DriveBoundary.Visible)) known[entry.Id] = entry;
         var reachable = new HashSet<string>(StringComparer.Ordinal) { driveRoot }; var queue = new Queue<string>(); queue.Enqueue(driveRoot);
