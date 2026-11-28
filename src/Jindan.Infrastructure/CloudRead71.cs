@@ -151,13 +151,15 @@ public sealed partial class CloudReadService71 : ICloudReadService
         var rows = await Documents("jindan_board_comments", token);
         return rows.Select(x => x.GetProperty("fields")).Where(f => Field(f, "postId") == postId).Select(f => new CloudComment(Field(f, "id"), Field(f, "content"), Field(f, "author"), Field(f, "createdAt"))).OrderBy(x => x.CreatedAt, StringComparer.Ordinal).ToArray();
     }, ct);
-    public Task ConnectDriveAsync(string clientId, string clientSecret, string rootId, CancellationToken ct) => Run("drive.connect", async token =>
+    public Task ConnectDriveAsync(string clientId, string clientSecret, string rootId, CancellationToken ct)=>ConnectProjectDriveAsync(clientId,clientSecret,rootId,true,ct);
+    public Task<bool> ConnectProjectDriveAsync(string clientId,string clientSecret,string rootId,bool interactive,CancellationToken ct)=>Run("drive.connect", async token =>
     {
         writeGranted = false; driveToken = ""; known.Clear(); children.Clear(); DriveBoundary.Id(rootId);
         Require(clientId.EndsWith(".apps.googleusercontent.com", StringComparison.Ordinal) && clientId.Length <= 256 && clientSecret.Length <= 512, "GOOGLE_DESKTOP_CLIENT_REQUIRED");
         var saved=GrantVault?.Read(clientId);
         var renewed=saved==null?null:await RefreshGrant(clientId,clientSecret,saved.Refresh,token);
         var access = renewed ?? await AuthorizeGoogle(clientId, clientSecret, token); var bearer = Text(access, "access_token"); Require(bearer.Length > 0, "CLOUD_TOKEN_INVALID");
+        if(!interactive && renewed==null)return false;
         var root = await JsonAsync("https://www.googleapis.com/drive/v3/files/" + Uri.EscapeDataString(rootId) + "?supportsAllDrives=true&fields=id,name,mimeType,trashed", bearer, null, token);
         Require(Text(root, "id") == rootId && Text(root, "mimeType") == DriveEntry.FolderMime && !root.GetProperty("trashed").GetBoolean(), "DRIVE_ROOT_INVALID");
         token.ThrowIfCancellationRequested(); writeGranted = Text(access,"scope").Split(' ').Contains(WriteScope) || renewed.HasValue && Text(access,"scope")=="" && saved!.Writable; RememberGrant(access,clientId,writeGranted,renewed.HasValue?saved!.Refresh:""); driveRoot = rootId; driveExpiry = Expiry(access); driveToken = bearer; driveClient = clientId; driveSecret = clientSecret; known[rootId] = new(rootId, Text(root, "name"), DriveEntry.FolderMime); return true;

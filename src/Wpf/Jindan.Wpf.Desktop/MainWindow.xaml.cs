@@ -53,7 +53,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 }
                 var picker = modules.Get("projects").CreateWindow(server, context); picker.Owner = this; context.Trace("project.window", "success");
                 if (picker.ShowDialog() != true) { context.ExitRequested = true; break; }
-                if (context.LoginRequired) { projectOnly = false; continue; }
+                if (context.LoginRequired) { server.ForgetDriveGrant(); projectOnly = false; continue; }
                 if (context.SelectedProject is null || !server.IsAuthenticated) { projectOnly = false; continue; }
                 MainMenu.IsEnabled = true;
                 AppTitle.Title = Title = $"더죤환경기술 · {context.SelectedProject.Name}";

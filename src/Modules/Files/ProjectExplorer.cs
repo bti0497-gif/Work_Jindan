@@ -59,7 +59,8 @@ public sealed partial class ProjectExplorer : W.Grid, IDisposable
         W.DockPanel.SetDock(trash,W.Dock.Bottom);navigation.Children.Add(trash);navigation.Children.Add(tree);
         Add(navigation,2,0);Add(Splitter(),2,1);Add(list,2,2);Add(Splitter(),2,3);
         details.Margin=new(12,0,0,0);inspector.Content=details;Add(inspector,2,4);
-        Loaded+=(_,_)=>{
+        Loaded+=async(_,_)=>{
+            if(workspace.HasDriveRoot && !workspace.DriveConnected)await Safe(async()=>{await workspace.ConnectConfiguredAsync(false,lifetime.Token);});
             connection.Visibility=workspace.HasDriveRoot&&!workspace.DriveConnected?SW.Visibility.Visible:SW.Visibility.Collapsed;
             if(!workspace.DriveConnected)notice.Text=workspace.HasDriveRoot?"드라이브 연결을 선택하세요.":"프로젝트에 드라이브 폴더가 없습니다.";
             if(current==null)root.IsSelected=true;

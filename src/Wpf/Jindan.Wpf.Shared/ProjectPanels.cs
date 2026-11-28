@@ -30,19 +30,8 @@ public static class ProjectPanels
 
     public static async Task<bool> ConnectAsync(IProjectWorkspace workspace, Window owner,CancellationToken ct)
     {
-        var host=new DirectoryInfo(AppContext.BaseDirectory);
-        var root=host.Name=="host" && host.Parent?.Name=="modules" ? host.Parent.Parent!.FullName :
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Deojon","Jindan");
-        var path=Path.Combine(root,"config","project-drive.json");
-        if(!File.Exists(path)){
-            MessageBox.Show(owner,"설치 상태를 관리자에게 확인해 주세요.","드라이브 연결");return false;
-        }
-        await using var stream=File.OpenRead(path);
-        if(stream.Length>64*1024)throw new InvalidDataException();
-        using var json=await System.Text.Json.JsonDocument.ParseAsync(stream,cancellationToken:ct);
-        var desktop=json.RootElement;
-        await workspace.ConnectAsync(desktop.GetProperty("client_id").GetString()!,desktop.GetProperty("client_secret").GetString()!,ct);
-        return true;
+        if(await workspace.ConnectConfiguredAsync(true,ct))return true;
+        MessageBox.Show(owner,"설치 상태를 관리자에게 확인해 주세요.","드라이브 연결");return false;
     }
 
     public static bool CanPreview(DriveEntry entry) => entry.Size is >0 and <= 16*1024*1024 &&

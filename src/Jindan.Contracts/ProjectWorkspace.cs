@@ -9,6 +9,7 @@ public interface IProjectWorkspace : IDisposable
     bool DriveConnected { get; }
     Task<IReadOnlyList<WorkRecord>> ProcessesAsync(CancellationToken ct);
     Task<int> PersonalTaskCountAsync(DateOnly day, CancellationToken ct);
+    Task<bool> ConnectConfiguredAsync(bool interactive,CancellationToken ct)=>Task.FromResult(false);
     Task ConnectAsync(string clientId, string clientSecret, CancellationToken ct);
     Task<IReadOnlyList<DriveEntry>> FilesAsync(string? folder, CancellationToken ct);
     string? WorkCacheDirectory => null;

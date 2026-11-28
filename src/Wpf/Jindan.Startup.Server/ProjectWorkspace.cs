@@ -26,14 +26,35 @@ internal sealed class ProjectWorkspace(ProjectChoice choice, ProjectFile77 manif
     }
     public Task<int> PersonalTaskCountAsync(DateOnly day,CancellationToken ct)
     { RequireSession(); return server.PersonalTaskCountAsync(day,ct); }
-    public async Task ConnectAsync(string clientId,string clientSecret,CancellationToken ct)
+    readonly SemaphoreSlim connecting=new(1);
+    public async Task<bool> ConnectConfiguredAsync(bool interactive,CancellationToken ct){
+        RequireSession();
+        await connecting.WaitAsync(ct);
+        try{
+            if(DriveConnected)return true;
+            var host=new DirectoryInfo(AppContext.BaseDirectory);
+            string root=host.Name=="host" && host.Parent?.Name=="modules"?host.Parent.Parent!.FullName:
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Deojon","Jindan");
+            var path=Path.Combine(root,"config","project-drive.json");
+            if(!File.Exists(path))return false;
+            using var stream=File.OpenRead(path);if(stream.Length>65536)return false;
+            using var json=await System.Text.Json.JsonDocument.ParseAsync(stream,cancellationToken:ct);
+            var config=json.RootElement;
+            if(!config.TryGetProperty("client_id",out var id)||!config.TryGetProperty("client_secret",out var secret))return false;
+            if(!interactive && vault.Read(id.GetString()!)==null)return false;
+            return await ConnectCore(id.GetString()!,secret.GetString()!,interactive,ct);
+        }finally{connecting.Release();}
+    }
+    public async Task ConnectAsync(string clientId,string clientSecret,CancellationToken ct)=>await ConnectCore(clientId,clientSecret,true,ct);
+    async Task<bool> ConnectCore(string clientId,string clientSecret,bool interactive,CancellationToken ct)
     {
         RequireSession();
         if (!HasDriveRoot) throw new CloudConnectionException("DRIVE_ROOT_INVALID");
-        await drive.ConnectDriveAsync(clientId,clientSecret,manifest.Drive.RootFolderId,ct);
+        if(!await drive.ConnectProjectDriveAsync(clientId,clientSecret,manifest.Drive.RootFolderId,interactive,ct))return false;
+        RequireSession();
         cache?.Dispose();
         cache = new DriveListingCache(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Deojon","Jindan","drive-cache"),new DriveScope(user,choice.Id,manifest.Drive.RootFolderId),this);
-        primed.Clear();
+        primed.Clear();return true;
     }
 
     DriveListingCache? cache;

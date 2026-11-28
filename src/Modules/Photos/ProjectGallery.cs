@@ -63,4 +63,8 @@ public sealed class ProjectGallery : IProjectSection
         };
         return Card(body);
     }
+            if(workspace.HasDriveRoot && !workspace.DriveConnected){
+                try{await workspace.ConnectConfiguredAsync(false,ct);}catch(Exception error){DiagnosticLog.Caught("photos",error);}
+            }
+            if(ct.IsCancellationRequested)return;
 }
