@@ -1,5 +1,6 @@
 using DiagnosticLog = Jindan.Contracts.DiagnosticLog;
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -197,13 +198,13 @@ public sealed partial class CloudReadService71 : ICloudReadService
         string[] parts=string.IsNullOrWhiteSpace(term)?[""]:[$" and name contains '{escaped}'",$" and not name contains '{escaped}'"];
         foreach(var part in parts){
             pages.Clear();
-            do { var query = new Dictionary<string, string> { ["q"] = $"'{folderId}' in parents and trashed=false"+part, ["fields"] = "nextPageToken,incompleteSearch,files(id,name,mimeType,size,modifiedTime,parents,lastModifyingUser(displayName))", ["pageSize"] = "1000", ["supportsAllDrives"] = "true", ["includeItemsFromAllDrives"] = "true" }; if (next.Length > 0) query["pageToken"] = next;
+            do { var query = new Dictionary<string, string> { ["q"] = $"'{folderId}' in parents and trashed=false"+part, ["fields"] = "nextPageToken,incompleteSearch,files(id,name,mimeType,size,modifiedTime,parents,lastModifyingUser(displayName),imageMediaMetadata(time))", ["pageSize"] = "1000", ["supportsAllDrives"] = "true", ["includeItemsFromAllDrives"] = "true" }; if (next.Length > 0) query["pageToken"] = next;
                 var data = await JsonAsync("https://www.googleapis.com/drive/v3/files?" + Query(query), driveToken, null, token);
                 Require(!data.TryGetProperty("incompleteSearch", out var incomplete) || !incomplete.GetBoolean(), "DRIVE_INCOMPLETE_SEARCH");
                 foreach (var file in data.GetProperty("files").EnumerateArray()){
                     if(term!=null && (!file.TryGetProperty("parents",out var parents)||!parents.EnumerateArray().Any(p=>p.GetString()==folderId)))continue;
                     entries.Add(new(Text(file, "id"), Text(file, "name"), Text(file, "mimeType"), long.TryParse(Text(file, "size"), out var length) ? length : 0, DateTimeOffset.TryParse(Text(file, "modifiedTime"), out var time) ? time : null)
-                    { ModifiedBy = file.TryGetProperty("lastModifyingUser", out var editor) && editor.ValueKind == JsonValueKind.Object ? Text(editor, "displayName") : null });}
+                    { CaptureDate = file.TryGetProperty("imageMediaMetadata",out var media) && DateTime.TryParseExact(Text(media,"time"),"yyyy:MM:dd HH:mm:ss",CultureInfo.InvariantCulture,DateTimeStyles.None,out var captured)?DateOnly.FromDateTime(captured):null, ModifiedBy = file.TryGetProperty("lastModifyingUser", out var editor) && editor.ValueKind == JsonValueKind.Object ? Text(editor, "displayName") : null });}
                 Require(entries.Count <= 10000 && pages.Count < 30, "CLOUD_LIST_LIMIT"); next = Text(data, "nextPageToken"); Require(next.Length == 0 || pages.Add(next), "CLOUD_PAGE_INVALID");
             } while (next.Length > 0);
         }
