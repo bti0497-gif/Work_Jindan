@@ -42,9 +42,25 @@ internal static partial class ProjectWorkspaceChecks
             var pixels=new RenderTargetBitmap(baseImage.PixelWidth,baseImage.PixelHeight,96,96,PixelFormats.Pbgra32);pixels.Render(visual);
             var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(pixels));using var file=File.Create(Path.Combine(path,name+".png"));png.Save(file);
         }
+        void CaptureDialog(string name,Window window){
+            var content=(FrameworkElement)window.Content;content.UpdateLayout();
+            const int inset=12;
+            var image=new RenderTargetBitmap((int)Math.Ceiling(content.ActualWidth)+2*inset,(int)Math.Ceiling(content.ActualHeight)+2*inset,96,96,PixelFormats.Pbgra32);
+            var surface=new DrawingVisual();
+            using(var draw=surface.RenderOpen()){
+                draw.DrawRectangle(Brushes.White,null,new Rect(0,0,image.PixelWidth,image.PixelHeight));
+                draw.DrawRectangle(new VisualBrush(content),null,new Rect(new Point(inset,inset),content.RenderSize));
+            }
+            image.Render(surface);var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(image));
+            using var file=File.Create(Path.Combine(path,name+".png"));png.Save(file);
+        }
         root.IsSelected=true;layout();list.SelectedIndex=1;
         Until(()=>All<Image>(explorer).Any(i=>i.Source is BitmapSource { PixelWidth: >100 }));
         check(All<Image>(explorer).Any(i=>i.Source is BitmapSource { PixelWidth: >100 }),"PDF first page rendered by bundled PDF.js from synthetic bytes");
+        var sourceImage=(BitmapSource)All<Image>(explorer).First(i=>i.Source is BitmapSource { PixelWidth: >100 }).Source;
+        var bgra=new FormatConvertedBitmap(sourceImage,PixelFormats.Bgra32,null,0);
+        byte[] Pixel(double x,double y){var pixel=new byte[4];bgra.CopyPixels(new Int32Rect((int)(bgra.PixelWidth*x),(int)(bgra.PixelHeight*y),1,1),pixel,4,0);return pixel;}
+        check(Pixel(.5,.8).All(b=>b==255) && Pixel(.5,.16)[0]>Pixel(.5,.16)[2],"PDF thumbnail retains opaque white paper and coloured header");
         Capture("01-list-pdf");
         list.SelectAll();layout();check(All<TextBlock>(explorer).Any(t=>t.Text=="2개 선택됨"),"multi-selection updates properties");
         Capture("02-multi");
@@ -147,5 +163,60 @@ internal static partial class ProjectWorkspaceChecks
             Capture("11-project-trash",(FrameworkElement)dialog.Content);dialog.Close();
         }));
         SendKey(All<TreeViewItem>(explorer).Single(item=>Equals(item.Header,"휴지통")),Key.Enter);check(sawTrash,"trash dialog lists only workspace results and deletion metadata");
+        void Dialog(string title,System.Action<Window> inspect,System.Action show){
+            Exception? failed=null;bool seen=false;
+            var observer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(700)};
+            observer.Tick+=(_,_)=>{
+                var window=Window.GetWindow(explorer).OwnedWindows.Cast<Window>().FirstOrDefault(w=>w.Title.StartsWith(title));
+                if(window==null)return;observer.Stop();
+                try{inspect(window);seen=true;}catch(Exception error){failed=error;}finally{if(window.IsVisible)window.Close();}
+            };
+            observer.Start();try{show();}finally{observer.Stop();}
+            if(failed!=null)throw failed;check(seen,title+" opens from explorer");
+        }
+        root.IsSelected=true;layout();list.SelectedItem=report;layout();
+        Dialog("버전 기록",w=>{check(All<ListView>(w).Single().Items.Count>0,"revision details available");CaptureDialog("12-versions",w);},()=>Click("버전 기록"));
+        var scope=All<ComboBox>(explorer).Single(c=>c.Items.Contains("프로젝트 전체"));
+        Dialog("프로젝트 전체 검색",w=>{var results=All<ListView>(w).Single();
+            check(results.Items.OfType<ProjectSearchHit>().Any(h=>h.File.Id=="image"&&h.Location.EndsWith(fixture.FolderName)),"search displays nested file location");CaptureDialog("13-search",w);},()=>scope.SelectedIndex=1);
+        var filtered=ProjectFileSearch.Find(fixture,new ProjectSearchFilter("설 비배치","이미지",new DateTime(2026,11,27),new DateTime(2026,11,29),"시험작성자"),default);
+        Wait(filtered);check(filtered.Result.Count==1,"whitespace, file type, date and editor filters");
+        var cancelled=ProjectFileSearch.Find(fixture,new(""),new CancellationToken(true));try{Wait(cancelled);throw new Exception("search cancellation ignored");}catch(OperationCanceledException){check(true,"previous search can be cancelled");}
+        fixture.PhotoMode=true;var photoNode=(TreeViewItem)root.Items[0];photoNode.IsSelected=true;layout();
+        Wait((Task)typeof(ProjectExplorer).GetMethod("SetPhotoFolder",flags)!.Invoke(explorer,null)!);
+        Dialog("사진 정리 계획",w=>{check(All<ListView>(w).Single().Items.OfType<PhotoOrganization.PlanRow>().Any(r=>r.Basis=="수정일 대체"),"existing image fallback visible in plan");CaptureDialog("14-photo-plan",w);All<Button>(w).First(b=>Equals(b.Content,"확인 후 이동")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));},
+            ()=>Wait((Task)typeof(ProjectExplorer).GetMethod("OrganizePhotos",flags)!.Invoke(explorer,null)!));
+        check(fixture.PhotoParent=="date-folder" && fixture.DayFolderName=="2026-11-28","confirmed photo plan creates one dated folder and moves the original");
+        var moves=System.Text.Json.JsonSerializer.Deserialize<List<ProjectExplorer.PhotoMove>>(File.ReadAllBytes(Path.Combine(fixture.WorkCacheDirectory,"photo-settings","moves.json")))!;
+        Wait(explorer.UndoPhotoJournal(moves,default));check(moves.Count==0 && fixture.PhotoParent=="photos","undo moves the same image back to its original folder");
+        var jpeg=Path.Combine(path,"synthetic-exif.jpg");
+        var meta=new BitmapMetadata("jpg");meta.SetQuery("/app1/ifd/exif/{ushort=36867}","2025:03:04 12:34:56");
+        using(var bytes=new MemoryStream(fixture.Image)){
+            var bitmap=BitmapDecoder.Create(bytes,BitmapCreateOptions.None,BitmapCacheOption.OnLoad).Frames[0];
+            var encoder=new JpegBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap,null,meta,null));using var output=File.Create(jpeg);encoder.Save(output);
+        }
+        check(PhotoOrganization.LocalDate(jpeg)==(new DateOnly(2025,3,4),false),"JPEG DateTimeOriginal takes priority over file modification time");
+        // Reuse the independent WIC encoder's TIFF metadata in HEIF file/item-data and PNG eXIf containers.
+        var jpgBytes=File.ReadAllBytes(jpeg);var exifAt=jpgBytes.AsSpan().IndexOf("Exif"u8);
+        var tiff=jpgBytes[(exifAt+6)..(exifAt-2+System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(jpgBytes.AsSpan(exifAt-2)))];
+        static byte[] Be(int value)=>[(byte)(value>>24),(byte)(value>>16),(byte)(value>>8),(byte)value];
+        static byte[] Box(string type,byte[] content)=>[..Be(8+content.Length),..System.Text.Encoding.ASCII.GetBytes(type),..content];
+        var entry=Box("infe",[2,0,0,0,0,1,0,0,.."Exif"u8,0]);
+        var info=Box("iinf",[0,0,0,0,0,1,..entry]);
+        byte[] payload=[0,0,0,0,..tiff];
+        var loc=Box("iloc",[1,0,0,0,0x44,0,0,1,0,1,0,1,0,0,0,1,..Be(0),..Be(payload.Length)]);
+        using(var heic=new MemoryStream([..Box("ftyp",[.."heic"u8,0,0,0,0,.."mif1"u8]),..Box("meta",[0,0,0,0,..info,..loc,..Box("idat",payload)])]))
+            check(PhotoOrganization.ReadOriginalDate(heic)==new DateOnly(2025,3,4),"HEIC item metadata reads DateTimeOriginal without an installed decoder");
+        using(var pngExif=new MemoryStream([137,80,78,71,13,10,26,10,..Be(tiff.Length),.."eXIf"u8,..tiff,0,0,0,0]))
+            check(PhotoOrganization.ReadOriginalDate(pngExif)==new DateOnly(2025,3,4),"PNG eXIf metadata reads DateTimeOriginal");
+        var pngPath=Path.Combine(path,"synthetic-fallback.png");File.WriteAllBytes(pngPath,fixture.Image);File.SetLastWriteTime(pngPath,new DateTime(2026,10,12,12,0,0));
+        check(PhotoOrganization.LocalDate(pngPath)==(new DateOnly(2026,10,12),true),"PNG without EXIF uses file modification date");
+        void UploadPhoto()=>Wait((Task)typeof(ProjectExplorer).GetMethod("Upload",flags)!.Invoke(explorer,[new[]{pngPath},"photos"])!);
+        void AcceptUpload(Window w)=>All<Button>(w).Single(b=>Equals(b.Content,"올리기")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dialog("사진 올리기",w=>{AcceptUpload(w);},UploadPhoto);
+        check(fixture.UploadFolder=="date-folder" && fixture.DayFolderName=="2026-10-12" && fixture.LastPhotoUpload.SequenceEqual(fixture.Image),"date-organized upload uses unmodified PNG bytes");
+        Dialog("사진 올리기",w=>{All<RadioButton>(w).Single(b=>Equals(b.Content,"그대로 올리기")).IsChecked=true;AcceptUpload(w);},UploadPhoto);
+        check(fixture.UploadFolder=="photos","as-is upload stays in original folder");
+        Dialog("사진 올리기",w=>check(All<RadioButton>(w).Single(b=>Equals(b.Content,"그대로 올리기")).IsChecked==true,"upload layout choice persists"),UploadPhoto);
     }
 }

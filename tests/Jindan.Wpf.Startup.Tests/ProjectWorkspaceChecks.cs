@@ -23,8 +23,8 @@ internal static partial class ProjectWorkspaceChecks
         public IProjectTrash Trash=>this;
         public Task<IReadOnlyList<ProjectTrashItem>> ListAsync(CancellationToken ct)=>Task.FromResult<IReadOnlyList<ProjectTrashItem>>([new(new("trash","이전 측정표.xlsx","application/octet-stream"),"시험 사용자",DateTimeOffset.Now)]);
         public Task<bool> RestoreAsync(string id,CancellationToken ct)=>Task.FromResult(false);
-        public Task<IReadOnlyList<DriveVersion>> VersionsAsync(string id,CancellationToken ct)=>Task.FromResult<IReadOnlyList<DriveVersion>>([new(Revision.ToString(),null,Remote.Length)]);
-        public Task<DriveFileState> InspectAsync(string id,CancellationToken ct)=>Task.FromResult(new DriveFileState(Revision.ToString(),"","root","시험 사용자",EditorMarker,DateTimeOffset.UtcNow));
+        public Task<IReadOnlyList<DriveVersion>> VersionsAsync(string id,CancellationToken ct)=>Task.FromResult<IReadOnlyList<DriveVersion>>([new(Revision.ToString(),DateTimeOffset.Parse("2026-11-28T11:00:00+09:00"),Remote.Length,"시험 작성자"),new("1",DateTimeOffset.Parse("2026-11-26T09:30:00+09:00"),410,"시험 검토자",true)]);
+        public Task<DriveFileState> InspectAsync(string id,CancellationToken ct)=>Task.FromResult(new DriveFileState(Revision.ToString(),"",PhotoMode&&id=="image"?PhotoParent:"root","시험 사용자",EditorMarker,DateTimeOffset.UtcNow));
         public Task MarkAsync(string id,string marker,bool release,CancellationToken ct){
             if(EditorMarker=="" || EditorMarker==marker)EditorMarker=release?"":marker;
             return Task.CompletedTask;
@@ -40,12 +40,14 @@ internal static partial class ProjectWorkspaceChecks
         internal readonly TaskCompletionSource Uploaded=new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal string? MovedTo,NewFolder;
         internal string FolderName="현장 사진";
+        public byte[] LastPhotoUpload=[];public string? UploadFolder;public bool PhotoMode;public string PhotoParent="photos";public string? DayFolderName;
         public IProjectDriveWrites Writes=>this;
-        public Task CreateFolderAsync(string? parent,string name,CancellationToken ct){NewFolder=name;return Task.CompletedTask;}
+        public Task CreateFolderAsync(string? parent,string name,CancellationToken ct){NewFolder=name;if(PhotoMode && parent=="photos")DayFolderName=name;return Task.CompletedTask;}
         public Task TrashAsync(string item,CancellationToken ct)=>throw new NotSupportedException();
         public Task RenameAsync(string item,string name,CancellationToken ct){FolderName=name;return Task.CompletedTask;}
-        public Task MoveAsync(string item,string? parent,CancellationToken ct){MovedTo=parent;return Task.CompletedTask;}
+        public Task MoveAsync(string item,string? parent,CancellationToken ct){MovedTo=parent;if(PhotoMode && item=="image")PhotoParent=parent!;return Task.CompletedTask;}
         public async Task UploadAsync(string? parent,string name,Stream input,IProgress<long>? progress,CancellationToken ct){
+            if(PhotoMode){UploadFolder=parent;using var image=new MemoryStream();await input.CopyToAsync(image,ct);LastPhotoUpload=image.ToArray();}
             Uploads++;progress?.Report(input.Length/2);await Uploaded.Task.WaitAsync(ct);
         }
         internal static byte[] Pdf(){
@@ -63,9 +65,17 @@ internal static partial class ProjectWorkspaceChecks
         public Task<int> PersonalTaskCountAsync(DateOnly day,CancellationToken ct)=>Task.FromResult(2);
         public Task<IReadOnlyList<WorkRecord>> ProcessesAsync(CancellationToken ct)=>Task.FromResult<IReadOnlyList<WorkRecord>>(
             [new("p1","processes","project","fixture",1,false,new(){["title"]="전기설비 현장 진단",["startDate"]="2026-10-05",["endDate"]="2026-11-15",["isCompleted"]="true"})]);
-        public Task<IReadOnlyList<DriveEntry>> FilesAsync(string? folder,CancellationToken ct)=>Task.FromResult<IReadOnlyList<DriveEntry>>(folder==null?
+        public Task<IReadOnlyList<DriveEntry>> FilesAsync(string? folder,CancellationToken ct){
+            if(PhotoMode && folder!=null){
+                var entries=new List<DriveEntry>();
+                if(folder==PhotoParent)entries.Add(new("image","설비 배치.png","image/png",Image.Length,DateTimeOffset.Parse("2026-11-28T10:00:00+09:00")));
+                if(folder=="photos" && DayFolderName!=null)entries.Add(new("date-folder",DayFolderName,DriveEntry.FolderMime));
+                return Task.FromResult<IReadOnlyList<DriveEntry>>(entries);
+            }
+            return Task.FromResult<IReadOnlyList<DriveEntry>>(folder==null?
             [new("photos",FolderName,DriveEntry.FolderMime),new("report","진단 일정.pdf","application/pdf",1024,DateTimeOffset.UnixEpoch){ModifiedBy="시험 작성자"}]:
-            [new("image","설비 배치.png","image/png",Image.Length){ModifiedBy="시험 작성자"}]);
+            [new("image","설비 배치.png","image/png",Image.Length,DateTimeOffset.Parse("2026-11-28T12:00:00+09:00")){ModifiedBy="시험 작성자"}]);
+        }
         public Task DownloadAsync(string id,Stream output,CancellationToken ct)=>output.WriteAsync(id=="image"?Image:Remote,ct).AsTask();
         public void Dispose(){}
     }
