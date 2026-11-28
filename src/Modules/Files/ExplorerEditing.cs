@@ -71,7 +71,8 @@ public sealed partial class ProjectExplorer
             }));
         }
         async Task SaveCopy(DriveVersion version,bool open){
-            if(!version.Kept){status.Text="먼저 이 버전을 계속 보관하세요.";return;}
+            bool currentHead=!version.Kept && (await api.InspectAsync(file.Id,ct)).Revision==version.Revision;
+            if(!version.Kept && !currentHead){status.Text="이전 버전을 내려받으려면 먼저 계속 보관하세요.";return;}
             string path;
             if(open){
                 var dir=Directory.CreateDirectory(Path.Combine(workspace.WorkCacheDirectory!,"revisions",Guid.NewGuid().ToString("N")));
@@ -82,7 +83,12 @@ public sealed partial class ProjectExplorer
             }
             var tmp=Path.Combine(Path.GetDirectoryName(path)!,Guid.NewGuid().ToString("N")+".part");
             try{
-                await using(var output=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None))await api.ReadRevisionAsync(file.Id,version.Revision,output,ct);
+                await using(var output=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                    if(currentHead){
+                        await workspace.DownloadSourceAsync(file.Id,output,long.MaxValue,ct);
+                        if((await api.InspectAsync(file.Id,ct)).Revision!=version.Revision)throw new InvalidOperationException("DRIVE_CONFLICT");
+                    }else await api.ReadRevisionAsync(file.Id,version.Revision,output,ct);
+                }
                 await File.WriteAllTextAsync(tmp+":Zone.Identifier","[ZoneTransfer]\r\nZoneId=3\r\n",ct);
                 File.Move(tmp,path,true);
             }finally{File.Delete(tmp);}
@@ -96,6 +102,7 @@ public sealed partial class ProjectExplorer
         });
         Command("이 버전으로 되돌리기",async v=>{
             if(EditStatus(file)!="" || (await api.InspectAsync(file.Id,ct)).OtherEditor("",DateTimeOffset.UtcNow)){status.Text="편집을 마친 뒤 되돌릴 수 있습니다.";return;}
+            if(v.Revision==head.Revision){status.Text="이미 현재 버전입니다.";return;}
             if(!v.Kept){status.Text="먼저 이 버전을 계속 보관하세요.";return;}
             if(SW.MessageBox.Show(dialog,"선택한 내용을 새 버전으로 올릴까요? 기존 버전 기록은 보존됩니다.","버전 되돌리기",SW.MessageBoxButton.YesNo)!=SW.MessageBoxResult.Yes)return;
             await api.RestoreRevisionAsync(file.Id,v.Revision,head.Revision,ct);dialog.Close();await Refresh();
