@@ -35,7 +35,7 @@ public static class ProjectPanels
     }
 
     public static bool CanPreview(DriveEntry entry) => entry.Size is >0 and <= 16*1024*1024 &&
-        entry.MimeType is "image/png" or "image/jpeg" or "image/bmp" or "image/tiff" or "image/gif";
+        entry.MimeType is "image/png" or "image/jpeg" or "image/bmp" or "image/tiff" or "image/gif" or "image/heic" or "image/heif";
     public static async Task<BitmapSource> ImageAsync(IProjectWorkspace workspace,DriveEntry entry,int edge,CancellationToken ct)
     {
         if(!CanPreview(entry)) throw new InvalidDataException();

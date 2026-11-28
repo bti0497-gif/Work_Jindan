@@ -32,9 +32,9 @@ public sealed partial class ProjectExplorer
             bool organize=false;var dates=new Dictionary<string,(DateOnly Day,bool Fallback)>();
             if(IsPhotoFolder(folder,preferences) && paths.Any(PhotoOrganization.Image)){
                 foreach(var path in paths.Where(PhotoOrganization.Image))dates[path]=PhotoOrganization.LocalDate(path);
-                var answer=SW.MessageBox.Show(Owner,$"날짜별로 정리해서 올릴까요? 수정일을 사용하는 사진 {dates.Values.Count(v=>v.Fallback)}장입니다.\n예: 날짜별 폴더  /  아니요: 현재 폴더","사진 올리기",SW.MessageBoxButton.YesNoCancel,SW.MessageBoxImage.Question,preferences.SortUploads?SW.MessageBoxResult.Yes:SW.MessageBoxResult.No);
-                if(answer==SW.MessageBoxResult.Cancel)return;
-                organize=answer==SW.MessageBoxResult.Yes;SavePhotoSettings(preferences with{SortUploads=organize});
+                var choice=ChooseUploadLayout(dates,preferences.SortUploads);
+                if(choice==null)return;
+                organize=choice.Value;SavePhotoSettings(preferences with{SortUploads=organize});
             }
             var destinations=new Dictionary<DateOnly,string>();
             var occupied=new Dictionary<string,HashSet<string>>();

@@ -36,7 +36,10 @@ public sealed class ProjectGallery : IProjectSection
                 var thumbnails=new W.WrapPanel();strip.Children.Add(thumbnails);
                 foreach(var (photo,_) in group)
             {
-                var thumb=await ImageAsync(workspace,photo,192,ct);ct.ThrowIfCancellationRequested();
+                System.Windows.Media.Imaging.BitmapSource? thumb=null;
+                try{thumb=await ImageAsync(workspace,photo,192,ct);}
+                catch(Exception error) when(error is NotSupportedException or System.IO.IOException or System.IO.FileFormatException){DiagnosticLog.Caught("photos",error);}
+                ct.ThrowIfCancellationRequested();
                 var button=Action(photo.Name,"WorkspaceQuiet",async(s,e)=>{
                     try
                     {
@@ -48,7 +51,7 @@ public sealed class ProjectGallery : IProjectSection
                     catch(OperationCanceledException cancelled) when(ct.IsCancellationRequested) { DiagnosticLog.Caught("photos",cancelled); }
                     catch(Exception error) { DiagnosticLog.Caught("photos",error);status.Text="사진을 열지 못했습니다."; }
                 });
-                button.Content=new W.Image{Source=thumb,Width=160,Height=110,Stretch=Stretch.Uniform};
+                button.Content=thumb==null?Text(photo.Name+" · 미리보기 없음"):new W.Image{Source=thumb,Width=160,Height=110,Stretch=Stretch.Uniform};
                 button.ToolTip=photo.Name;thumbnails.Children.Add(button);shown++;
                 }
             }
