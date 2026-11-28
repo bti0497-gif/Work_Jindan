@@ -22,6 +22,7 @@ public interface IStartupServer : IDisposable
     Task SignInAsync(string id, string password, CancellationToken ct);
     Task<IReadOnlyList<ProjectChoice>> ListProjectsAsync(CancellationToken ct);
     Task<ProjectChoice> CreateProjectAsync(string requestId, NewProject input, CancellationToken ct);
+    void ForgetDriveGrant() { }
     void Disconnect();
 }
 

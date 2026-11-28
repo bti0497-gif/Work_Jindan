@@ -67,3 +67,16 @@ python tools/analyze-diagnostics.py artifacts\delivery-qa\logs --out artifacts\d
 시험은 Python cryptography가 생성한 메모리 내 시험 키와 로컬 폴더를 사용한다. 시험 설치 파일은 운영 배포용과 구분해 보관한다. 합성 워커 기능 시험에는 콜드 스타트를 포함해 요청당 60초를 허용한다. 취소·시간 제한 시험은 별도의 짧은 제한을 사용한다. 운영 로그에는 시험 출처를 표시하지 않던 시기의 파일도 있을 수 있다. 과거 실패를 파일에서 삭제하거나 자동으로 시험 실패로 단정하지 않는다.
 
 읽기 전용 이전 저장소 보존 검사가 실패하면 해당 검사의 원인과 범위를 검토한다. 배포 도구는 실패한 검사를 무시해 게시하지 않는다.
+
+### 프로젝트 파일용 Google 로그인
+
+개발 PC에서는 사용자가 다음 명령을 한 번 실행한다.
+
+```powershell
+python tools/release.py drive-client-config --client-json "<데스크톱 OAuth 클라이언트 JSON 경로>"
+```
+
+기존 installer 명령에 `--project-drive-client "<데스크톱 OAuth 클라이언트 JSON 경로>"`를 추가한다.
+설치본의 config/project-drive.json에는 데스크톱 client_id와 client_secret만 들어간다.
+팀원은 본앱에 로그인하고 드라이브 연결을 누른다. 최초 읽기 동의 뒤 첫 쓰기 때 Drive 권한을 요청한다.
+개인 갱신 토큰은 Windows CurrentUser DPAPI로 암호화하며 진단 서버와 로그인 회원별로 구분한다. 로그아웃하면 해당 연결을 잊는다.

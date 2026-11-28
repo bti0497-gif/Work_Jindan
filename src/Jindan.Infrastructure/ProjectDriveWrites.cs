@@ -28,7 +28,7 @@ public sealed partial class CloudReadService71 : IProjectDriveWrites
         Require(Text(root,"id") == driveRoot && Text(root,"mimeType") == DriveEntry.FolderMime && !root.GetProperty("trashed").GetBoolean(), "DRIVE_ROOT_INVALID");
         var expiry = Expiry(grant);
         ct.ThrowIfCancellationRequested();
-        driveToken = bearer; driveExpiry = expiry; writeGranted = true;
+        RememberGrant(grant,driveClient,true); driveToken = bearer; driveExpiry = expiry; writeGranted = true;
     }
 
     // Re-read the complete parent chain before mutation: a previously listed folder can have moved.

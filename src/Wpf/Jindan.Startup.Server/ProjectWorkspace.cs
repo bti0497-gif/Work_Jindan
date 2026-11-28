@@ -6,10 +6,10 @@ using Jindan.Infrastructure.Cloud;
 using Jindan.Infrastructure.Drive;
 namespace Jindan.Startup.Server;
 
-internal sealed class ProjectWorkspace(ProjectChoice choice, ProjectFile77 manifest, CloudReadService71 server, string user, string display, Func<bool> authorized) : IProjectWorkspace, IProjectDriveWrites, IProjectDriveEditing, IProjectTrash, IDriveListingProvider
+internal sealed class ProjectWorkspace(ProjectChoice choice, ProjectFile77 manifest, CloudReadService71 server, string user, string display, DriveGrantVault vault, Func<bool> authorized) : IProjectWorkspace, IProjectDriveWrites, IProjectDriveEditing, IProjectTrash, IDriveListingProvider
 {
     // Each selected project has a separate root, token and reachable-file set.
-    private readonly CloudReadService71 drive = new();
+    private readonly CloudReadService71 drive = new(){GrantVault=vault};
     public WorkRecord Project { get; } = new(choice.Id,"projects",null,"",1,false,new() {
         ["title"]=choice.Name, ["startDate"]=choice.StartDate, ["endDate"]=choice.EndDate });
     public bool HasDriveRoot => !string.IsNullOrWhiteSpace(manifest.Drive.RootFolderId);

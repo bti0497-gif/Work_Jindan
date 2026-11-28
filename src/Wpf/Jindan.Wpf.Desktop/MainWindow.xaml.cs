@@ -107,7 +107,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         finally { starting = false; }
         if (loginRequired) RunStartup();
     }
-    async void Logout(object sender, RoutedEventArgs e) { if (ConfirmCloseReportStudio("로그아웃하려면") && (explorer==null || await explorer.FinishEditingAsync())) RunStartup(); }
+    async void Logout(object sender, RoutedEventArgs e) { if (ConfirmCloseReportStudio("로그아웃하려면") && (explorer==null || await explorer.FinishEditingAsync())) { server.ForgetDriveGrant(); RunStartup(); } }
     bool awaitingStudioExit,checkingFileEdits,fileEditsFinished;
     async Task FinishFileEdits(){
         await System.Windows.Threading.Dispatcher.Yield();

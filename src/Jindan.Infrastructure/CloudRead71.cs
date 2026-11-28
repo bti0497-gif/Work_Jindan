@@ -22,14 +22,44 @@ public sealed partial class CloudReadService71 : ICloudReadService
     readonly Dictionary<string, DriveEntry> known = new(StringComparer.Ordinal);
     readonly Dictionary<string, HashSet<string>> children = new(StringComparer.Ordinal);
     readonly HashSet<string> posts = new(StringComparer.Ordinal);
-    public CloudStatus Status => new(driveToken.Length > 0 && driveExpiry > DateTimeOffset.UtcNow, boardToken.Length > 0 && boardExpiry > DateTimeOffset.UtcNow);
+    public DriveGrantVault? GrantVault { private get; init; }
+    string refreshToken = "";
+    async Task<JsonElement?> RefreshGrant(string client,string secret,string refresh,CancellationToken ct)
+    {
+        using var form=new FormUrlEncodedContent(new Dictionary<string,string>{
+            ["grant_type"]="refresh_token",["client_id"]=client,["client_secret"]=secret,["refresh_token"]=refresh});
+        using var response=await http.PostAsync("https://oauth2.googleapis.com/token",form,ct);
+        if(response.StatusCode==HttpStatusCode.BadRequest){
+            using var failure=JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));
+            if(Text(failure.RootElement,"error")=="invalid_grant"){GrantVault?.Forget();refreshToken="";return null;}
+        }
+        Require(response.IsSuccessStatusCode,"CLOUD_RETRY_LATER");
+        using var data=JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));return data.RootElement.Clone();
+    }
+    void RememberGrant(JsonElement grant,string client,bool canWrite,string prior="")
+    {
+        if(GrantVault==null)return;
+        var fresh=Text(grant,"refresh_token");
+        refreshToken=fresh.Length>0?fresh:prior;
+        if(refreshToken.Length>0)GrantVault.Save(new(client,refreshToken,canWrite));
+    }
+    async Task RenewIfNeeded(string op,CancellationToken ct){
+        if(!op.StartsWith("drive.",StringComparison.Ordinal)||op=="drive.connect"||driveToken.Length==0||refreshToken.Length==0||driveExpiry>DateTimeOffset.UtcNow)return;
+        var renewed=await RefreshGrant(driveClient,driveSecret,refreshToken,ct);
+        if(renewed is not {} grant){driveToken="";throw new CloudConnectionException("GOOGLE_SIGN_IN_REQUIRED");}
+        var access=Text(grant,"access_token");Require(access.Length>0,"CLOUD_TOKEN_INVALID");
+        driveExpiry=Expiry(grant);driveToken=access;
+        if(Text(grant,"scope").Length>0)writeGranted=Text(grant,"scope").Split(' ').Contains(WriteScope);
+        RememberGrant(grant,driveClient,writeGranted,refreshToken);
+    }
+    public CloudStatus Status => new(driveToken.Length > 0 && (driveExpiry > DateTimeOffset.UtcNow || refreshToken.Length>0), boardToken.Length > 0 && boardExpiry > DateTimeOffset.UtcNow);
     public CloudReadService71(Diagnostic71? diagnostic = null, HttpMessageHandler? handler = null, Func<Uri, Task>? browser = null)
     {
         log = diagnostic;
         http = new(new DiagnosticHttpHandler(handler ?? new HttpClientHandler { AllowAutoRedirect = false })) { Timeout = TimeSpan.FromSeconds(30) };
         openBrowser = browser ?? (uri => { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); return Task.CompletedTask; });
     }
-    public void Disconnect() { Interlocked.Increment(ref generation); session.Cancel(); driveToken = boardToken = ""; log?.Write("cloud.disconnect", "success"); }
+    public void Disconnect() { Interlocked.Increment(ref generation); session.Cancel(); refreshToken=""; driveToken = boardToken = ""; log?.Write("cloud.disconnect", "success"); }
     public void Dispose() { Disconnect(); lifetime.Cancel(); http.Dispose(); lifetime.Dispose(); }
     async Task<T> Run<T>(string operation, Func<CancellationToken, Task<T>> action, CancellationToken ct)
     {
@@ -40,7 +70,7 @@ public sealed partial class CloudReadService71 : ICloudReadService
         if (session.IsCancellationRequested) { session.Dispose(); session = new(); }
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(wait.Token, session.Token);
         var timer = Stopwatch.StartNew(); log?.Write(operation, "start");
-        try { var result = await action(linked.Token).ConfigureAwait(false); linked.Token.ThrowIfCancellationRequested(); if (stamp != Interlocked.Read(ref generation)) throw new OperationCanceledException(); log?.Write(operation, "success", timer.ElapsedMilliseconds); return result; }
+        try { await RenewIfNeeded(operation,linked.Token).ConfigureAwait(false); var result = await action(linked.Token).ConfigureAwait(false); linked.Token.ThrowIfCancellationRequested(); if (stamp != Interlocked.Read(ref generation)) throw new OperationCanceledException(); log?.Write(operation, "success", timer.ElapsedMilliseconds); return result; }
         catch (OperationCanceledException caughtFailure) { DiagnosticLog.Caught("cloud", caughtFailure); if (stamp != Interlocked.Read(ref generation)) driveToken = boardToken = ""; log?.Write(operation, "cancelled", timer.ElapsedMilliseconds); throw; }
         catch (CloudConnectionException error) { DiagnosticLog.Caught("cloud", error); log?.Write(operation, "failure", timer.ElapsedMilliseconds, code: error.Message); throw; }
         catch (System.Exception caughtFailure) { DiagnosticLog.Caught("cloud", caughtFailure); log?.Write(operation, "failure", timer.ElapsedMilliseconds); throw new CloudConnectionException("CLOUD_REQUEST_FAILED"); }
@@ -125,10 +155,12 @@ public sealed partial class CloudReadService71 : ICloudReadService
     {
         writeGranted = false; driveToken = ""; known.Clear(); children.Clear(); DriveBoundary.Id(rootId);
         Require(clientId.EndsWith(".apps.googleusercontent.com", StringComparison.Ordinal) && clientId.Length <= 256 && clientSecret.Length <= 512, "GOOGLE_DESKTOP_CLIENT_REQUIRED");
-        var access = await AuthorizeGoogle(clientId, clientSecret, token); var bearer = Text(access, "access_token"); Require(bearer.Length > 0, "CLOUD_TOKEN_INVALID");
+        var saved=GrantVault?.Read(clientId);
+        var renewed=saved==null?null:await RefreshGrant(clientId,clientSecret,saved.Refresh,token);
+        var access = renewed ?? await AuthorizeGoogle(clientId, clientSecret, token); var bearer = Text(access, "access_token"); Require(bearer.Length > 0, "CLOUD_TOKEN_INVALID");
         var root = await JsonAsync("https://www.googleapis.com/drive/v3/files/" + Uri.EscapeDataString(rootId) + "?supportsAllDrives=true&fields=id,name,mimeType,trashed", bearer, null, token);
         Require(Text(root, "id") == rootId && Text(root, "mimeType") == DriveEntry.FolderMime && !root.GetProperty("trashed").GetBoolean(), "DRIVE_ROOT_INVALID");
-        token.ThrowIfCancellationRequested(); writeGranted = Text(access,"scope").Split(' ').Contains(WriteScope); driveRoot = rootId; driveExpiry = Expiry(access); driveToken = bearer; driveClient = clientId; driveSecret = clientSecret; known[rootId] = new(rootId, Text(root, "name"), DriveEntry.FolderMime); return true;
+        token.ThrowIfCancellationRequested(); writeGranted = Text(access,"scope").Split(' ').Contains(WriteScope) || renewed.HasValue && Text(access,"scope")=="" && saved!.Writable; RememberGrant(access,clientId,writeGranted,renewed.HasValue?saved!.Refresh:""); driveRoot = rootId; driveExpiry = Expiry(access); driveToken = bearer; driveClient = clientId; driveSecret = clientSecret; known[rootId] = new(rootId, Text(root, "name"), DriveEntry.FolderMime); return true;
     }, ct);
     async Task<JsonElement> AuthorizeGoogle(string clientId, string clientSecret, CancellationToken ct, string scope = "https://www.googleapis.com/auth/drive.readonly")
     {
@@ -137,6 +169,7 @@ public sealed partial class CloudReadService71 : ICloudReadService
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct); timeout.CancelAfter(TimeSpan.FromMinutes(3));
         var verifier = Base64(RandomNumberGenerator.GetBytes(32)); var state = Base64(RandomNumberGenerator.GetBytes(32));
         var parameters = new Dictionary<string, string> { ["client_id"] = clientId, ["redirect_uri"] = redirect, ["response_type"] = "code", ["scope"] = scope, ["code_challenge_method"] = "S256", ["code_challenge"] = Base64(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))), ["state"] = state };
+        if(GrantVault!=null){parameters["access_type"]="offline";parameters["prompt"]="consent";}
         await openBrowser(new Uri("https://accounts.google.com/o/oauth2/v2/auth?" + Query(parameters)));
         while (true) {
             var callback = await listener.GetContextAsync().WaitAsync(timeout.Token); var query = callback.Request.QueryString;

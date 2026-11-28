@@ -159,6 +159,14 @@ def compiler():
             return executable
     raise FileNotFoundError("Install NSIS and add makensis.exe to PATH (see docs/first-deployment.md).")
 
+def project_client(source, destination):
+    client = read(source)["installed"]
+    desktop = {key: client[key] for key in ("client_id", "client_secret")}
+    if not all(isinstance(v, str) and v for v in desktop.values()) or not desktop["client_id"].endswith(".apps.googleusercontent.com"):
+        raise ValueError("Expected a desktop OAuth client")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    write(destination, desktop)
+
 def installer(payload,outfile):
     run([compiler(),"/INPUTCHARSET","UTF8","/V2","/DPAYLOAD="+str(payload),"/DINSTALLER="+str(outfile),HOST/"release/Jindan.nsi"])
 
@@ -206,6 +214,12 @@ def test_gate(studio, exported):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     import sys
+    if sys.argv[1:2] == ["drive-client-config"]:
+        parser.add_argument("mode")
+        parser.add_argument("--client-json", type=Path, required=True)
+        options = parser.parse_args()
+        project_client(options.client_json, Path(os.environ["LOCALAPPDATA"])/"Deojon/Jindan/config/project-drive.json")
+        return
     if sys.argv[1:2] in (["drive-setup"], ["drive-check"]):
         mode = sys.argv[1]
         secret_dir = Path.home() / "JindanSecrets"
@@ -225,6 +239,7 @@ def main():
         return
     parser.add_argument("mode",choices=["installer","patch"])
     parser.add_argument("--drive-config",type=Path,help="desktop OAuth configuration, never included in the payload")
+    parser.add_argument("--project-drive-client",type=Path,help="desktop client JSON for interactive project file access")
     parser.add_argument("--studio",type=Path,default=HOST.parent/"jindan-report-studio")
     parser.add_argument("--out",type=Path,required=True)
     parser.add_argument("--public",type=Path,required=True)
@@ -233,6 +248,7 @@ def main():
     parser.add_argument("--publish-directory",type=Path,help="publisher's mounted 진단앱업데이트 directory")
     args=parser.parse_args()
     out=args.out.resolve(); studio=args.studio.resolve()
+    if args.mode=="installer" and not args.project_drive_client: parser.error("installer requires --project-drive-client")
     if args.drive_config and args.publish_directory:
         parser.error("Choose OAuth publication or the shared-drive mount")
     drive = release_drive.Drive(release_drive.load(args.drive_config)) if args.drive_config else None
@@ -274,7 +290,12 @@ def main():
     run(["dotnet",payload/"launcher/Jindan.Update.Tool.dll","verify-image",payload])
     patches=list(base.get("patches",[])) if base else []
     if args.mode=="installer":
-        installer(payload,out/"Jindan-Setup.exe")
+        config=payload/"config/project-drive.json"
+        project_client(args.project_drive_client,config)
+        try:
+            installer(payload,out/"Jindan-Setup.exe")
+        finally:
+            config.unlink()
     else:
         if not changed: raise ValueError("No changed modules")
         channel=out/"channel";channel.mkdir()

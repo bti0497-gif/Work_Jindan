@@ -51,8 +51,10 @@ public sealed class FirebaseStartupServer(CloudReadService71 cloud, ServerSettin
         if (!IsAuthenticated || choice.Id != manifest.Project.Id || manifest.Server.ProjectId != CurrentServerId)
             throw new CloudConnectionException("PROJECT_NOT_AVAILABLE");
         var actor = Member;
-        return new ProjectWorkspace(choice, manifest, cloud, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(actor!.Id))), actor.Name, () => IsAuthenticated && ReferenceEquals(Member, actor));
+        return new ProjectWorkspace(choice, manifest, cloud, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(actor!.Id))), actor.Name, Vault(CurrentServerId+"|"+actor.Id), () => IsAuthenticated && ReferenceEquals(Member, actor));
     }
+    internal static DriveGrantVault Vault(string member)=> new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Deojon","Jindan","drive-auth"),member);
+    public void ForgetDriveGrant(){if(Member is {} actor)Vault(CurrentServerId+"|"+actor.Id).Forget();}
     public void Disconnect() { Member = null; cloud.Disconnect(); }
     public async Task<ProjectFile77> ExportProjectFileAsync(string projectId, CancellationToken ct)
     {
