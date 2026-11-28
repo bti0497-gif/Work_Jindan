@@ -32,7 +32,7 @@ public sealed partial class CloudReadService71 : ICloudReadService
         using var response=await http.PostAsync("https://oauth2.googleapis.com/token",form,ct);
         if(response.StatusCode==HttpStatusCode.BadRequest){
             using var failure=JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));
-            if(Text(failure.RootElement,"error")=="invalid_grant"){GrantVault?.Forget();refreshToken="";return null;}
+            if(Text(failure.RootElement,"error")=="invalid_grant"){GrantVault?.DiscardRejected(client,refresh);refreshToken="";return null;}
         }
         Require(response.IsSuccessStatusCode,"CLOUD_RETRY_LATER");
         using var data=JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));return data.RootElement.Clone();
