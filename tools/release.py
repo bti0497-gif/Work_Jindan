@@ -170,6 +170,17 @@ def project_client(source, destination):
 def installer(payload,outfile):
     run([compiler(),"/INPUTCHARSET","UTF8","/V2","/DPAYLOAD="+str(payload),"/DINSTALLER="+str(outfile),HOST/"release/Jindan.nsi"])
 
+def installer_with_project_client(payload, outfile, source):
+    config = payload / "config/project-drive.json"
+    if config.exists():
+        raise ValueError("Expected a clean installation image")
+    try:
+        project_client(source, config)
+        installer(payload, outfile)
+    finally:
+        config.unlink(missing_ok=True)
+
+
 def publish(channel,remote):
     for src in sorted(channel.glob("*.zip")):
         target=remote/src.name
@@ -290,12 +301,7 @@ def main():
     run(["dotnet",payload/"launcher/Jindan.Update.Tool.dll","verify-image",payload])
     patches=list(base.get("patches",[])) if base else []
     if args.mode=="installer":
-        config=payload/"config/project-drive.json"
-        project_client(args.project_drive_client,config)
-        try:
-            installer(payload,out/"Jindan-Setup.exe")
-        finally:
-            config.unlink()
+        installer_with_project_client(payload,out/"Jindan-Setup.exe",args.project_drive_client)
     else:
         if not changed: raise ValueError("No changed modules")
         channel=out/"channel";channel.mkdir()
