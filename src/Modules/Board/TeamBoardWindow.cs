@@ -167,7 +167,7 @@ public sealed class BoardEntryWindow : CommunityDialog
             var edit=Input() with{Attachments=retained.Concat(added).ToArray()};
             submitting=true;await service.SaveAsync(edit,Lifetime.Token);uploads.Accept();File.Delete(path);
         }catch(Exception e){
-            if(!submitting || e.Message is "WORK_CONFLICT" or "WORK_FORBIDDEN" or "WORK_INPUT_INVALID" or "BOARD_SCHEMA_INVALID"){
+            if(!submitting || e.Message is "BOARD_SAVE_REJECTED" or "WORK_CONFLICT" or "WORK_FORBIDDEN" or "WORK_INPUT_INVALID" or "BOARD_SCHEMA_INVALID"){
                 await uploads.RollbackAsync(Lifetime.Token);throw;
             }
             // Keep uploaded IDs across retries when the commit response is lost.

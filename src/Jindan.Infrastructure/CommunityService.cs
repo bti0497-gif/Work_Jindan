@@ -59,7 +59,7 @@ public sealed partial class CloudReadService71
                 fields["deleted"]=new{booleanValue=false};
             }
         }
-        await CommitWork([CommunityWrite("jindan_board_posts",edit.Id,fields,edit.Version)],token);
+        await CommitWork([CommunityWrite("jindan_board_posts",edit.Id,fields,edit.Version)],token,distinguishRejection:true);
         return true;
     },ct);
     public Task<bool> ImportBoardPostAsync(string menu,CloudPost post,string authorId,IReadOnlyList<CloudComment> comments,CancellationToken ct)=>Community("board","board.save",1,async token=>{

@@ -94,7 +94,7 @@ public sealed partial class CloudReadService71
         Set("updatedAt",now);
         writes.Add(new{update=new{name=Name(collection),fields},updateMask=new{fieldPaths=fields.Keys.ToArray()},currentDocument=new{updateTime=c.Version}});
     }
-    async Task CommitWork(List<object> writes,CancellationToken ct){
+    async Task CommitWork(List<object> writes,CancellationToken ct,bool distinguishRejection=false){
         using var req=new HttpRequestMessage(HttpMethod.Post,Firestore(boardProject)+":commit"){Content=JsonContent.Create(new{writes})};
         req.Headers.Authorization=new("Bearer",boardToken);
         using var response=await http.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,ct);
@@ -104,6 +104,8 @@ public sealed partial class CloudReadService71
             using var bytes=new MemoryStream();using var stream=await response.Content.ReadAsStreamAsync(ct);await CopyBounded(stream,bytes,65536,ct);
             if(bytes.Length>0){using var json=JsonDocument.Parse(bytes.ToArray());if(json.RootElement.TryGetProperty("error",out var error)&&Text(error,"status") is "FAILED_PRECONDITION" or "ABORTED" or "ALREADY_EXISTS")code="WORK_CONFLICT";}
         }
+        if(distinguishRejection && code=="WORK_SAVE_FAILED" && (int)response.StatusCode is >=400 and <500 && response.StatusCode!=HttpStatusCode.RequestTimeout)
+            code="BOARD_SAVE_REJECTED";
         throw new CloudConnectionException(code);
     }
 }
