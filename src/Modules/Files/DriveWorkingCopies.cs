@@ -11,7 +11,7 @@ namespace Jindan.Modules.Files;
 internal enum ConflictChoice { Later,Separate,Latest,Overwrite }
 internal sealed class DriveWorkingCopies(IProjectWorkspace workspace,Action<string,string> changed,Func<DriveEntry,DriveFileState,ConflictChoice> conflict,Action<string>? reopen=null) : IDisposable
 {
-    internal sealed record Journal(DriveEntry Entry,string Name,string Revision,string Parent,string SavedHash,DateTimeOffset LastUsed){public string? EditorMarker {get;init;}}
+    internal sealed record Journal(DriveEntry Entry,string Name,string Revision,string Parent,string SavedHash,DateTimeOffset LastUsed){public string? EditorMarker {get;init;} public string[] Published {get;init;}=[];}
     sealed class Copy(string dir,FileStream lease,Journal journal,FileSystemWatcher watcher):IDisposable{
         public Journal Record=journal;
         public readonly string Directory=dir;
@@ -26,6 +26,10 @@ internal sealed class DriveWorkingCopies(IProjectWorkspace workspace,Action<stri
     readonly object times=new();
     string Root=>workspace.WorkCacheDirectory??throw new InvalidOperationException();
     static string Key(string id)=>Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(id)));
+    internal IReadOnlyList<string> PublishedRevisions(string id){
+        if(active.TryGetValue(id,out var copy))return copy.Record.Published;
+        var dir=Path.Combine(Root,Key(id));return File.Exists(Path.Combine(dir,"journal.json"))?Read(dir).Published:[];
+    }
     internal string Status(string id)=>active.TryGetValue(id,out var c)?c.Status:"";
     static async Task<string> Hash(Stream file,CancellationToken ct){file.Position=0;var hash=Convert.ToHexStringLower(await SHA256.HashDataAsync(file,ct));file.Position=0;return hash;}
     static FileStream Input(string path){DriveBoundary.LocalPath(path);return new(path,FileMode.Open,FileAccess.Read,FileShare.Read);}
@@ -157,7 +161,7 @@ internal sealed class DriveWorkingCopies(IProjectWorkspace workspace,Action<stri
             }
             State(c,"저장 반영 중");
             var result=await workspace.Editing.UpdateContentAsync(id,remote.Revision,content,ct);
-            c.Record=c.Record with{SavedHash=hash,Revision=result.Revision,LastUsed=DateTimeOffset.UtcNow};
+            c.Record=c.Record with{SavedHash=hash,Revision=result.Revision,Published=[..c.Record.Published.TakeLast(199),result.Revision],LastUsed=DateTimeOffset.UtcNow};
             Save(c.Directory,c.Record);State(c,"반영됨");return true;
         }catch(CloudConnectionException e) when(e.Message=="DRIVE_CONFLICT"){State(c,"충돌");return false;}
         catch(Exception e) when(e is IOException or UnauthorizedAccessException or CloudConnectionException or System.Net.Http.HttpRequestException or TimeoutException || e is OperationCanceledException && !ct.IsCancellationRequested){

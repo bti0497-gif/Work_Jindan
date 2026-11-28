@@ -53,11 +53,56 @@ public sealed partial class ProjectExplorer
         editTimer.Start();SW.MessageBox.Show(Owner,"미반영 수정본이 있습니다. 편집 프로그램에서 저장을 마치고 파일 상태를 확인하세요.","파일 관리");return false;
     }
     async Task ShowVersions(DriveEntry file){
-        var versions=await workspace.Editing.VersionsAsync(file.Id,lifetime.Token);
-        var rows=new W.ListView{ItemsSource=versions,Margin=new(10)};var view=new W.GridView();
-        foreach(var (title,key,format,width) in new[]{("버전","Revision","{0}",110),("수정한 날짜","Modified","{0:yyyy-MM-dd HH:mm}",190),("크기","Size","{0:N0} B",110)})
+        var ct=lifetime.Token;
+        var api=workspace.Editing;var head=await api.InspectAsync(file.Id,ct);
+        var rows=new W.ListView{ItemsSource=await api.VersionsAsync(file.Id,ct)};var view=new W.GridView();
+        foreach(var (title,key,format,width) in new[]{("버전","Revision","{0}",90),("수정한 날짜","Modified","{0:yyyy-MM-dd HH:mm}",165),("수정한 사람","ModifiedBy","{0}",125),("크기","Size","{0:N0} B",95)})
             view.Columns.Add(new W.GridViewColumn{Header=title,Width=width,DisplayMemberBinding=new SW.Data.Binding(key){StringFormat=format}});
-        rows.View=view;new SW.Window{Owner=Owner,Title="파일 버전 · "+file.Name,Width=490,Height=360,Content=rows,WindowStartupLocation=SW.WindowStartupLocation.CenterOwner}.ShowDialog();
+        rows.View=view;var panel=new W.DockPanel{Margin=new(12)};var actions=new W.WrapPanel();var status=Text("");
+        var dialog=new SW.Window{Owner=Owner,Title="버전 기록 · "+file.Name,Width=610,Height=380,Content=panel,WindowStartupLocation=SW.WindowStartupLocation.CenterOwner};
+        W.DockPanel.SetDock(status,W.Dock.Bottom);panel.Children.Add(status);W.DockPanel.SetDock(actions,W.Dock.Bottom);panel.Children.Add(actions);panel.Children.Add(rows);
+        void Command(string label,Func<DriveVersion,Task> run){
+            actions.Children.Add(Action(label,"WorkspaceAction",async(_,_)=>{
+                if(rows.SelectedItem is not DriveVersion version)return;
+                actions.IsEnabled=false;
+                try {await run(version);}
+                catch(Exception error){DiagnosticLog.Caught("files",error);status.Text=Message(error);}
+                finally{actions.IsEnabled=true;}
+            }));
+        }
+        async Task SaveCopy(DriveVersion version,bool open){
+            if(!version.Kept){status.Text="먼저 이 버전을 계속 보관하세요.";return;}
+            string path;
+            if(open){
+                var dir=Directory.CreateDirectory(Path.Combine(workspace.WorkCacheDirectory!,"revisions",Guid.NewGuid().ToString("N")));
+                path=Path.Combine(dir.FullName,DownloadName(file));
+            }else{
+                var picker=new Microsoft.Win32.SaveFileDialog{FileName=DownloadName(file)};
+                if(picker.ShowDialog(dialog)!=true)return;path=picker.FileName;
+            }
+            var tmp=Path.Combine(Path.GetDirectoryName(path)!,Guid.NewGuid().ToString("N")+".part");
+            try{
+                await using(var output=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None))await api.ReadRevisionAsync(file.Id,version.Revision,output,ct);
+                await File.WriteAllTextAsync(tmp+":Zone.Identifier","[ZoneTransfer]\r\nZoneId=3\r\n",ct);
+                File.Move(tmp,path,true);
+            }finally{File.Delete(tmp);}
+            if(open){File.SetAttributes(path,File.GetAttributes(path)|FileAttributes.ReadOnly);LaunchLocal(path);}
+        }
+        Command("이 버전 열기",v=>SaveCopy(v,true));Command("내려받기",v=>SaveCopy(v,false));
+        Command("계속 보관",async v=>{
+            if(v.Kept || SW.MessageBox.Show(dialog,"이 버전을 계속 보관할까요? Google Drive에서는 보관 해제를 지원하지 않습니다.","버전 보관",SW.MessageBoxButton.YesNo)!=SW.MessageBoxResult.Yes)return;
+            await api.KeepRevisionAsync(file.Id,v.Revision,ct);
+            var updated=await api.VersionsAsync(file.Id,ct);rows.ItemsSource=updated;rows.SelectedItem=updated.FirstOrDefault(r=>r.Revision==v.Revision);
+        });
+        Command("이 버전으로 되돌리기",async v=>{
+            if(EditStatus(file)!="" || (await api.InspectAsync(file.Id,ct)).OtherEditor("",DateTimeOffset.UtcNow)){status.Text="편집을 마친 뒤 되돌릴 수 있습니다.";return;}
+            if(!v.Kept){status.Text="먼저 이 버전을 계속 보관하세요.";return;}
+            if(SW.MessageBox.Show(dialog,"선택한 내용을 새 버전으로 올릴까요? 기존 버전 기록은 보존됩니다.","버전 되돌리기",SW.MessageBoxButton.YesNo)!=SW.MessageBoxResult.Yes)return;
+            await api.RestoreRevisionAsync(file.Id,v.Revision,head.Revision,ct);dialog.Close();await Refresh();
+        });
+        var published=working?.PublishedRevisions(file.Id)??[];
+        rows.SelectionChanged+=(_,_)=>{if(rows.SelectedItem is DriveVersion v)status.Text=(v.Kept?"계속 보관 중":"자동 정리 대상")+(published.Contains(v.Revision)?" · 이 PC에서 반영한 버전":"");};
+        rows.SelectedIndex=0;dialog.ShowDialog();
     }
     async Task ManageCache(){
         if(working==null)return;

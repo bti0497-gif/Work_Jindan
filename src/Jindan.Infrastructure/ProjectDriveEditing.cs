@@ -46,14 +46,39 @@ public sealed partial class CloudReadService71
         await Inspect(id,token);
         var result=new List<DriveVersion>();var seen=new HashSet<string>();string next="";
         do{
-            var query=new Dictionary<string,string>{["pageSize"]="200",["fields"]="nextPageToken,revisions(id,modifiedTime,size)"};
+            var query=new Dictionary<string,string>{["pageSize"]="200",["fields"]="nextPageToken,revisions(id,modifiedTime,size,lastModifyingUser(displayName),keepForever)"};
             if(next.Length>0)query["pageToken"]=next;
             var response=await JsonAsync(FilesUrl+"/"+id+"/revisions?"+Query(query),driveToken,null,token);
-            foreach(var row in response.GetProperty("revisions").EnumerateArray())result.Add(new(Text(row,"id"),DateTimeOffset.TryParse(Text(row,"modifiedTime"),out var when)?when:null,long.TryParse(Text(row,"size"),out var size)?size:null));
+            foreach(var row in response.GetProperty("revisions").EnumerateArray())result.Add(new(Text(row,"id"),DateTimeOffset.TryParse(Text(row,"modifiedTime"),out var when)?when:null,long.TryParse(Text(row,"size"),out var size)?size:null,row.TryGetProperty("lastModifyingUser",out var by)?Text(by,"displayName"):null,row.TryGetProperty("keepForever",out var kept)&&kept.GetBoolean()));
             next=Text(response,"nextPageToken");Require(next==""||seen.Add(next),"CLOUD_LIST_LIMIT");
         }while(next.Length>0);
         return result.OrderByDescending(r=>r.Modified).ToArray();
     },ct);
+    static string RevisionUrl(string id,string revision){
+        DriveBoundary.Id(revision);return FilesUrl+"/"+id+"/revisions/"+revision;
+    }
+    public Task KeepRevisionAsync(string id,string revision,CancellationToken ct)=>Mutate("drive.update",0,async token=>{
+        await Inspect(id,token);
+        using var req=new HttpRequestMessage(HttpMethod.Patch,RevisionUrl(id,revision)){Content=JsonContent.Create(new{keepForever=true})};
+        req.Headers.Authorization=new("Bearer",driveToken);
+        using var response=await http.SendAsync(req,token);Require(response.IsSuccessStatusCode,Failure(response));
+    },ct);
+    public Task ReadRevisionAsync(string id,string revision,Stream output,CancellationToken ct)=>Run("drive.download",async token=>{
+        await Inspect(id,token);
+        using var req=new HttpRequestMessage(HttpMethod.Get,RevisionUrl(id,revision)+"?alt=media");
+        req.Headers.Authorization=new("Bearer",driveToken);
+        using var response=await http.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,token);
+        Require(response.IsSuccessStatusCode,Failure(response));
+        using var content=await response.Content.ReadAsStreamAsync(token);await content.CopyToAsync(output,token);return true;
+    },ct);
+    public async Task RestoreRevisionAsync(string id,string revision,string expectedHead,CancellationToken ct){
+        var state=await InspectFileAsync(id,ct);
+        Require(!state.OtherEditor("",DateTimeOffset.UtcNow),"DRIVE_EDITING");
+        Require(state.Revision==expectedHead,"DRIVE_CONFLICT");
+        using var temp=new FileStream(Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")),FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None,65536,FileOptions.DeleteOnClose);
+        await ReadRevisionAsync(id,revision,temp,ct);temp.Position=0;
+        await UpdateFileContentAsync(id,expectedHead,temp,ct,true);
+    }
     public Task<DriveFileState> InspectFileAsync(string id,CancellationToken ct)=>Run("drive.list",async token=>(await Inspect(id,token)).State,ct);
 
     public Task MarkFileAsync(string id,string marker,string display,bool release,CancellationToken ct)=>Mutate("drive.edit",0,async token=>{
@@ -65,11 +90,12 @@ public sealed partial class CloudReadService71
         using var result=await http.SendAsync(req,token);Require(result.IsSuccessStatusCode,Failure(result));
     },ct);
 
-    public async Task<DriveFileState> UpdateFileContentAsync(string id,string revision,Stream input,CancellationToken ct){
+    public async Task<DriveFileState> UpdateFileContentAsync(string id,string revision,Stream input,CancellationToken ct,bool restoring=false){
         DriveFileState? updated=null;
         await Track("drive.update",input.Length,async ()=>{
             var lease=await Run("drive.update",async token=>{
                 await EnsureWriteAccess(token);var (state,tag)=await Inspect(id,token);
+                if(restoring)Require(!state.OtherEditor("",DateTimeOffset.UtcNow),"DRIVE_EDITING");
                 Require(state.Revision==revision,"DRIVE_CONFLICT");
                 return (tag,bearer:driveToken,stop:CancellationTokenSource.CreateLinkedTokenSource(token,ct,lifetime.Token,session.Token));
             },ct);

@@ -74,6 +74,8 @@ public sealed partial class ProjectExplorer : W.Grid, IDisposable
         catch(Exception error){DiagnosticLog.Caught("files",error);notice.Text=Message(error);if(workspace.HasDriveRoot&&!workspace.DriveConnected)connection.Visibility=SW.Visibility.Visible;}
     }
     static string Message(Exception e)=>e.Message switch {
+        "DRIVE_EDITING"=>"편집 중인 파일은 되돌릴 수 없습니다.",
+        "DRIVE_CONFLICT"=>"새 버전이 있습니다. 버전 기록을 다시 열어 확인하세요.",
         "DRIVE_NAME_TAKEN"=>"같은 폴더에 같은 이름이 있습니다.",
         "DRIVE_INVALID_NAME"=>"이름을 입력하고 금지 문자와 끝의 공백·마침표를 제거하세요.",
         "DRIVE_PROTECTED" or "DRIVE_FOLDER_SCOPE"=>"프로젝트 밖이나 보호된 폴더는 변경할 수 없습니다.",
@@ -181,7 +183,8 @@ public sealed partial class ProjectExplorer : W.Grid, IDisposable
             details.Children.Add(Text($"수정한 사람   {file.ModifiedBy??"정보 없음"}"));
             if(!file.IsFolder)details.Children.Add(Action("내 PC에서 열기","WorkspaceAction",async(_,_)=>await Safe(()=>LocalOpen(file))));
             if(ReportDrivePicker.Accepts(file) && SendSource!=null) details.Children.Add(Action("보고서 스튜디오에서 열기","WorkspaceAction",(_,_)=>SendSource(file)));
-            if(!file.IsFolder && working!=null && !file.MimeType.StartsWith("application/vnd.google-apps.",StringComparison.Ordinal)){details.Children.Add(Action("버전 · 편집 상태","WorkspaceAction",async(_,_)=>await Safe(async()=>{
+            if(!file.IsFolder && file.MimeType.StartsWith("application/vnd.google-apps.",StringComparison.Ordinal))details.Children.Add(Action("웹에서 버전 기록 확인","WorkspaceAction",(_,_)=>OpenWebItem(file)));
+            if(!file.IsFolder && working!=null && !file.MimeType.StartsWith("application/vnd.google-apps.",StringComparison.Ordinal)){details.Children.Add(Action("버전 기록","WorkspaceAction",async(_,_)=>await Safe(async()=>{
                 await ShowVersions(file);})));
                 if(EditStatus(file)!=""){
                     var finish=Action("편집 마치기","WorkspaceAction",async(_,_)=>await Safe(async()=>{
