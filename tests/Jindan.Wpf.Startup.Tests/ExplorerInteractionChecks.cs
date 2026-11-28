@@ -14,7 +14,7 @@ internal static partial class ProjectWorkspaceChecks
 {
     static void ExerciseExplorer(ProjectExplorer explorer,ListView list,Fixture fixture,TreeViewItem root,Action layout,Action<bool,string> check)
     {
-        var path=Directory.CreateDirectory(Path.GetFullPath("artifacts/explorer-workflow-1128")).FullName;
+        var path=Directory.CreateDirectory(Path.GetFullPath("artifacts/explorer-library-1128")).FullName;
         void Until(Func<bool> ready){
             var timer=System.Diagnostics.Stopwatch.StartNew();
             while(!ready() && timer.Elapsed.TotalSeconds<25){layout();Thread.Sleep(12);}
@@ -146,6 +146,6 @@ internal static partial class ProjectWorkspaceChecks
             sawTrash=All<ListView>(dialog).Single().Items.OfType<ProjectTrashItem>().Any(t=>t.DeletedBy=="시험 사용자");
             Capture("11-project-trash",(FrameworkElement)dialog.Content);dialog.Close();
         }));
-        Click("휴지통");check(sawTrash,"trash dialog lists only workspace results and deletion metadata");
+        SendKey(All<TreeViewItem>(explorer).Single(item=>Equals(item.Header,"휴지통")),Key.Enter);check(sawTrash,"trash dialog lists only workspace results and deletion metadata");
     }
 }

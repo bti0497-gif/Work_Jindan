@@ -52,8 +52,11 @@ public sealed partial class ProjectExplorer : W.Grid, IDisposable
         list.MouseDoubleClick+=async(_,e)=>{if(RowAt(e.OriginalSource)!=null && !Editing) await Safe(OpenSelected);};
         WireInput();SetupEditing();
         var navigation=new W.DockPanel();
-        var trashButton=Action("휴지통","WorkspaceAction",async(_,_)=>await Safe(OpenTrash));
-        W.DockPanel.SetDock(trashButton,W.Dock.Bottom);navigation.Children.Add(trashButton);navigation.Children.Add(tree);
+        W.ScrollViewer.SetHorizontalScrollBarVisibility(tree,W.ScrollBarVisibility.Auto);
+        var trash=new W.TreeViewItem{Header="휴지통",HeaderTemplate=FolderTemplate(true),Focusable=true,Margin=new(0,6,0,0)};
+        trash.MouseLeftButtonUp+=async(_,e)=>{e.Handled=true;await Safe(OpenTrash);};
+        trash.PreviewKeyDown+=async(_,e)=>{if(e.Key==System.Windows.Input.Key.Enter){e.Handled=true;await Safe(OpenTrash);}};
+        W.DockPanel.SetDock(trash,W.Dock.Bottom);navigation.Children.Add(trash);navigation.Children.Add(tree);
         Add(navigation,2,0);Add(Splitter(),2,1);Add(list,2,2);Add(Splitter(),2,3);
         details.Margin=new(12,0,0,0);inspector.Content=details;Add(inspector,2,4);
         Loaded+=(_,_)=>{
@@ -86,7 +89,22 @@ public sealed partial class ProjectExplorer : W.Grid, IDisposable
         else column.DisplayMemberBinding=ExplorerAppearance.Field(property switch{"Type"=>"type","ModifiedTime"=>"date",_=>"size"});
         columns.Columns.Add(column);
     }
-    static SW.DataTemplate FolderTemplate()=> (SW.DataTemplate)SW.Markup.XamlReader.Parse("<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><StackPanel Orientation='Horizontal'><TextBlock FontFamily='Segoe MDL2 Assets' Text='&#xE8B7;' Foreground='#A56B05' Margin='2,0,6,0'/><TextBlock Text='{Binding}'/></StackPanel></DataTemplate>");
+    static SW.DataTemplate FolderTemplate(bool trash=false){
+        var panel=new SW.FrameworkElementFactory(typeof(W.StackPanel));
+        panel.SetValue(W.StackPanel.OrientationProperty,W.Orientation.Horizontal);
+        if(trash){
+            var icon=new SW.FrameworkElementFactory(typeof(W.TextBlock));
+            icon.SetValue(W.TextBlock.FontFamilyProperty,new SW.Media.FontFamily("Segoe MDL2 Assets"));
+            icon.SetValue(W.TextBlock.TextProperty,"\uE74D");panel.AppendChild(icon);
+        }else{
+            var icon=new SW.FrameworkElementFactory(typeof(W.Image));
+            icon.SetValue(WidthProperty,18d);icon.SetValue(HeightProperty,18d);
+            icon.SetBinding(W.Image.SourceProperty,new SW.Data.Binding("IsExpanded"){RelativeSource=new SW.Data.RelativeSource(SW.Data.RelativeSourceMode.FindAncestor,typeof(W.TreeViewItem),1),Converter=new ExplorerAppearance()});
+            panel.AppendChild(icon);
+        }
+        var name=new SW.FrameworkElementFactory(typeof(W.TextBlock));name.SetValue(MarginProperty,new SW.Thickness(5,0,0,0));name.SetBinding(W.TextBlock.TextProperty,new SW.Data.Binding());panel.AppendChild(name);
+        return new SW.DataTemplate{VisualTree=panel};
+    }
     static SW.Style RowStyle(){
         var style=new SW.Style(typeof(W.ListViewItem));style.Setters.Add(new SW.Setter(W.Control.PaddingProperty,new SW.Thickness(3,4,3,4)));
         foreach(var (prop,color) in new[]{(SW.UIElement.IsMouseOverProperty,"#ECF5FF"),(W.ListViewItem.IsSelectedProperty,"#CCE6FF")}){
@@ -173,8 +191,9 @@ public sealed partial class ProjectExplorer : W.Grid, IDisposable
                 conflictButton.Tag=file.Id;conflictButton.Visibility=EditStatus(file)=="충돌"?SW.Visibility.Visible:SW.Visibility.Collapsed;details.Children.Add(conflictButton);}
             var image=CanPreview(file)?await ImageAsync(workspace,file,520,op.Token):file.MimeType=="application/pdf"?await PdfFirstPage.Render(workspace,file,previewEngine,op.Token):null;
             if(!op.IsCancellationRequested)details.Children.Insert(0,new W.Image{Source=image??ExplorerAppearance.Description(file).Icon,MaxHeight=pane=="미리 보기 창"?480:205,Margin=new(0,8,0,8)});
+            if(!op.IsCancellationRequested && file.MimeType=="application/pdf" && image==null)details.Children.Add(Text("미리보기 없음"));
         }catch(OperationCanceledException) when(op.IsCancellationRequested){}
-        catch(Exception error){DiagnosticLog.Caught("files",error);if(!op.IsCancellationRequested)details.Children.Add(Text("미리보기를 열 수 없습니다."));}
+        catch(Exception error){DiagnosticLog.Caught("files",error);if(!op.IsCancellationRequested){details.Children.Insert(0,new W.Image{Source=ExplorerAppearance.Description(file).Icon,Height=48});details.Children.Add(Text("미리보기 없음"));}}
         finally{if(selection==op)selection=null;}
     }
     public void Dispose(){editTimer.Stop();lifetime.Cancel();activeTransfer?.Cancel();working?.Dispose();}

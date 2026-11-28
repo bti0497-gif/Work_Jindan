@@ -21,18 +21,19 @@ internal sealed class ExplorerAppearance : IValueConverter
     [DllImport("shell32.dll",CharSet=CharSet.Unicode)]
     static extern IntPtr SHGetFileInfo(string path,uint attributes,out ShellInfo info,uint size,uint flags);
     [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr handle);
-    static readonly Dictionary<(bool,string), (BitmapSource? Icon,string Type)> icons=[];
-    internal static (BitmapSource? Icon,string Type) Description(DriveEntry entry){
+    static readonly Dictionary<(bool,string,bool), (BitmapSource? Icon,string Type)> icons=[];
+    internal static (BitmapSource? Icon,string Type) Description(DriveEntry entry,bool opened=false){
         var ext=Path.GetExtension(entry.Name).ToLowerInvariant();
         if(ext.Length>24 || ext.Any(c=> !char.IsLetterOrDigit(c) && c!='.')) ext="";
-        var key=(entry.IsFolder,entry.IsFolder?"":ext);
+        var key=(entry.IsFolder,entry.IsFolder?"":ext,opened);
         if(icons.TryGetValue(key,out var found))return found;
-        SHGetFileInfo("item"+key.Item2,entry.IsFolder?16u:128u,out var info,(uint)Marshal.SizeOf<ShellInfo>(),0x100|0x400|0x10);
+        SHGetFileInfo("item"+key.Item2,entry.IsFolder?16u:128u,out var info,(uint)Marshal.SizeOf<ShellInfo>(),0x100u|0x400u|0x10u|(opened?2u:0u));
         BitmapSource? image=null;
         if(info.Icon!=IntPtr.Zero)try{image=Imaging.CreateBitmapSourceFromHIcon(info.Icon,SW.Int32Rect.Empty,BitmapSizeOptions.FromEmptyOptions());image.Freeze();}finally{DestroyIcon(info.Icon);}
         return icons[key]=(image,string.IsNullOrWhiteSpace(info.Type)?(entry.IsFolder?"폴더":"파일"):info.Type);
     }
     public object? Convert(object value,Type target,object parameter,CultureInfo culture){
+        if(value is bool expanded)return Description(new DriveEntry("folder","folder",DriveEntry.FolderMime),expanded).Icon;
         if(value is not DriveEntry e)return null;
         return parameter switch{
             "image"=>Description(e).Icon,"type"=>Description(e).Type,

@@ -49,7 +49,8 @@ internal static partial class ProjectWorkspaceChecks
             Uploads++;progress?.Report(input.Length/2);await Uploaded.Task.WaitAsync(ct);
         }
         internal static byte[] Pdf(){
-            string[] objects=["<< /Type /Catalog /Pages 2 0 R >>","<< /Type /Pages /Count 1 /Kids [3 0 R] >>","<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 120] /Contents 4 0 R /Resources << >> >>","<< /Length 15 >>\nstream\n0 0 60 50 re f\nendstream"];
+            const string drawing="0.1 0.3 0.55 rg 10 95 140 12 re f 0.35 g 12 78 110 2 re f 12 65 130 2 re f 12 52 100 2 re f";
+            string[] objects=["<< /Type /Catalog /Pages 2 0 R >>","<< /Type /Pages /Count 1 /Kids [3 0 R] >>","<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 120] /Contents 4 0 R /Resources << >> >>",$"<< /Length {drawing.Length} >>\nstream\n{drawing}\nendstream"];
             var text=new System.Text.StringBuilder("%PDF-1.4\n");var offsets=new List<int>();
             for(int i=0;i<objects.Length;i++){offsets.Add(text.Length);text.Append($"{i+1} 0 obj\n{objects[i]}\nendobj\n");}
             var xref=text.Length;text.Append("xref\n0 5\n0000000000 65535 f \n");foreach(var offset in offsets)text.Append($"{offset:0000000000} 00000 n \n");

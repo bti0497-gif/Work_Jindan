@@ -24,7 +24,9 @@ internal static class PdfFirstPage
         const bounds = page.getViewport({scale: 1});
         const view = page.getViewport({scale: Math.min(520 / bounds.width, 680 / bounds.height)});
         const canvas = createCanvas(Math.max(1,Math.ceil(view.width)), Math.max(1,Math.ceil(view.height)));
-        await page.render({canvasContext: canvas.getContext('2d'), viewport: view}).promise;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({canvasContext: ctx, viewport: view, background: '#ffffff'}).promise;
         process.stdout.write(canvas.toBuffer('image/png'));
         await doc.destroy();
         """;
