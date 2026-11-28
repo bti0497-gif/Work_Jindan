@@ -12,6 +12,7 @@ public sealed partial class ProjectExplorer : W.Grid, IDisposable
     readonly IProjectWorkspace workspace;
     public event Action<DriveEntry>? SendSource;
     readonly string previewEngine;
+    readonly ExplorerDocumentPreview documentPreview=new();
     readonly W.TreeView tree=new();
     readonly W.ListView list=new(){SelectionMode=W.SelectionMode.Extended};
     readonly W.StackPanel details=new(), crumbs=new(){Orientation=W.Orientation.Horizontal};
@@ -196,9 +197,15 @@ public sealed partial class ProjectExplorer : W.Grid, IDisposable
                 }
                 conflictButton=Action("충돌 해결","WorkspaceAction",async(_,_)=>await Safe(async()=>{await working.Flush(true,true,lifetime.Token);}));
                 conflictButton.Tag=file.Id;conflictButton.Visibility=EditStatus(file)=="충돌"?SW.Visibility.Visible:SW.Visibility.Collapsed;details.Children.Add(conflictButton);}
-            var image=CanPreview(file)?await ImageAsync(workspace,file,520,op.Token):file.MimeType=="application/pdf"?await PdfFirstPage.Render(workspace,file,previewEngine,op.Token):null;
-            if(!op.IsCancellationRequested)details.Children.Insert(0,new W.Image{Source=image??ExplorerAppearance.Description(file).Icon,MaxHeight=pane=="미리 보기 창"?480:205,Margin=new(0,8,0,8)});
-            if(!op.IsCancellationRequested && file.MimeType=="application/pdf" && image==null)details.Children.Add(Text("미리보기 없음"));
+            var format=ExplorerDocumentPreview.Format(file);
+            var image=format!=null?await documentPreview.Render(workspace,file,previewEngine,format,op.Token):
+                CanPreview(file)?await ImageAsync(workspace,file,520,op.Token):null;
+            if(!op.IsCancellationRequested){
+                var preview=new W.Image{Source=image??ExplorerAppearance.Description(file).Icon,MaxHeight=pane=="미리 보기 창"?480:205,Margin=new(0,8,0,8)};
+                System.Windows.Media.RenderOptions.SetBitmapScalingMode(preview,System.Windows.Media.BitmapScalingMode.HighQuality);
+                details.Children.Insert(0,preview);
+            }
+            if(!op.IsCancellationRequested && format!=null && image==null)details.Children.Add(Text("미리보기 없음"));
         }catch(OperationCanceledException) when(op.IsCancellationRequested){}
         catch(Exception error){DiagnosticLog.Caught("files",error);if(!op.IsCancellationRequested){details.Children.Insert(0,new W.Image{Source=ExplorerAppearance.Description(file).Icon,Height=48});details.Children.Add(Text("미리보기 없음"));}}
         finally{if(selection==op)selection=null;}

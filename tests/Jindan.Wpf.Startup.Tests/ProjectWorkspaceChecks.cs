@@ -14,7 +14,7 @@ using Jindan.Modules.Files;
 
 internal static partial class ProjectWorkspaceChecks
 {
-    private sealed class Fixture : IProjectWorkspace, IProjectDriveWrites, IProjectDriveEditing,IProjectTrash
+    private class Fixture : IProjectWorkspace, IProjectDriveWrites, IProjectDriveEditing,IProjectTrash
     {
         public string WorkCacheDirectory {get;}=Directory.CreateTempSubdirectory("Jindan-Work-Test-").FullName;
         internal byte[] Image=[],Remote=Pdf();
@@ -66,7 +66,7 @@ internal static partial class ProjectWorkspaceChecks
         public Task<int> PersonalTaskCountAsync(DateOnly day,CancellationToken ct)=>Task.FromResult(2);
         public Task<IReadOnlyList<WorkRecord>> ProcessesAsync(CancellationToken ct)=>Task.FromResult<IReadOnlyList<WorkRecord>>(
             [new("p1","processes","project","fixture",1,false,new(){["title"]="전기설비 현장 진단",["startDate"]="2026-10-05",["endDate"]="2026-11-15",["isCompleted"]="true"})]);
-        public Task<IReadOnlyList<DriveEntry>> FilesAsync(string? folder,CancellationToken ct){
+        public virtual Task<IReadOnlyList<DriveEntry>> FilesAsync(string? folder,CancellationToken ct){
             if(PhotoMode && folder!=null){
                 var entries=new List<DriveEntry>();
                 if(folder==PhotoParent)entries.Add(new("image","설비 배치.png","image/png",Image.Length,DateTimeOffset.Parse("2026-11-28T10:00:00+09:00")));
@@ -77,7 +77,7 @@ internal static partial class ProjectWorkspaceChecks
             [new("photos",FolderName,DriveEntry.FolderMime),new("report","진단 일정.pdf","application/pdf",1024,DateTimeOffset.UnixEpoch){ModifiedBy="시험 작성자"}]:
             [new("image","설비 배치.png","image/png",Image.Length,DateTimeOffset.Parse("2026-11-28T12:00:00+09:00")){ModifiedBy="시험 작성자"}]);
         }
-        public Task DownloadAsync(string id,Stream output,CancellationToken ct)=>output.WriteAsync(id=="image"?Image:Remote,ct).AsTask();
+        public virtual Task DownloadAsync(string id,Stream output,CancellationToken ct)=>output.WriteAsync(id=="image"?Image:Remote,ct).AsTask();
         public void Dispose(){}
     }
     private static IEnumerable<T> All<T>(DependencyObject root) where T:DependencyObject
@@ -123,6 +123,6 @@ internal static partial class ProjectWorkspaceChecks
         var root=(TreeViewItem)All<TreeView>(explorer).Single().Items[0];
         ((TreeViewItem)root.Items[0]).IsSelected=true;Layout();list.SelectedIndex=0;Layout();
         check(list.Items.Count==1 && All<Image>(explorer).Any(i=>i.Source!=null),"tree navigation updates the folder, selection and image preview");
-        Capture(explorer,"project-files");ExerciseExplorer(explorer,list,workspace,root,Layout,check);window.Close();explorer.Dispose();SynchronizationContext.SetSynchronizationContext(originalContext);
+        Capture(explorer,"project-files");ExerciseExplorer(explorer,list,workspace,root,Layout,check);explorer.Dispose();CheckCadPane(window,Layout,check);window.Close();SynchronizationContext.SetSynchronizationContext(originalContext);
     }
 }

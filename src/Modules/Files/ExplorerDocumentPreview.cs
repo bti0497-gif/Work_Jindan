@@ -5,20 +5,13 @@ using Jindan.Contracts.Drive;
 
 namespace Jindan.Modules.Files;
 
-internal static class PdfFirstPage
+internal sealed class ExplorerDocumentPreview
 {
     // Use the same bundled Node, PDF.js and native canvas that the host already verifies at installation.
-    const string RenderScript="""
+    const string PdfScript="""
         import { createCanvas } from '@napi-rs/canvas';
         import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-        const chunks = [];
-        let size = 0;
-        for await (const chunk of process.stdin) {
-          size += chunk.length;
-          if (size > 64 * 1024 * 1024) process.exit(2);
-          chunks.push(chunk);
-        }
-        const doc = await getDocument({data: new Uint8Array(Buffer.concat(chunks)), isEvalSupported: false,
+        const doc = await getDocument({data: input, isEvalSupported: false,
           useSystemFonts: true, verbosity: 0}).promise;
         const page = await doc.getPage(1);
         const bounds = page.getViewport({scale: 1});
@@ -31,13 +24,50 @@ internal static class PdfFirstPage
         await doc.destroy();
         """;
 
-    public static async Task<BitmapSource?> Render(IProjectWorkspace workspace,DriveEntry file,string engine,CancellationToken ct)
+    const string InputScript="""
+        const chunks = [];
+        let size = 0;
+        for await (const chunk of process.stdin) {
+          size += chunk.length;
+          if (size > 64 * 1024 * 1024) process.exit(2);
+          chunks.push(chunk);
+        }
+        const input = new Uint8Array(Buffer.concat(chunks));
+        """;
+    const string CadScript="""
+        import {renderNodeCad} from './src/Jindan.Report.Worker/node-cad.mjs';
+        const result = await renderNodeCad('preview.' + process.argv[1], input);
+        process.stdout.write(result.bytes);
+        """;
+
+    // Scope to the current project window. Without a revision timestamp always fetch fresh bytes.
+    readonly Dictionary<(string Id,DateTimeOffset? Modified,long Size,string Format),BitmapSource> cache=new();
+    public static string? Format(DriveEntry file)
     {
-        if(file.Size>64*1024*1024)return null;
+        if(file.IsFolder)return null;
+        return Path.GetExtension(file.Name).ToLowerInvariant() switch{
+            ".dwg"=>"dwg",".dxf"=>"dxf",".pdf"=>"pdf",_=>file.MimeType=="application/pdf"?"pdf":null};
+    }
+    public async Task<BitmapSource?> Render(IProjectWorkspace workspace,DriveEntry file,string engine,string format,CancellationToken ct)
+    {
+        if(file.Size>64L*1024*1024)return null;
+        var key=(file.Id,file.ModifiedTime,file.Size,format);
+        if(cache.TryGetValue(key,out var cached))return cached;
+        var bitmap=await Task.Run(()=>RenderWorker(workspace,file,engine,format,ct),ct);
+        ct.ThrowIfCancellationRequested();
+        if(file.ModifiedTime is not null && file.ModifiedTime!=DateTimeOffset.UnixEpoch){
+            if(cache.Count>=4)cache.Remove(cache.Keys.First());
+            cache[key]=bitmap;
+        }
+        return bitmap;
+    }
+    static async Task<BitmapSource> RenderWorker(IProjectWorkspace workspace,DriveEntry file,string engine,string format,CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
         var start=new ProcessStartInfo(Path.Combine(engine,"runtime","node.exe")){
             WorkingDirectory=engine,UseShellExecute=false,CreateNoWindow=true,
             RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,
-            ArgumentList={"--input-type=module","-e",RenderScript}
+            ArgumentList={"--input-type=module","-e",InputScript+"\n"+(format=="pdf"?PdfScript:CadScript),format}
         };
         using var process=Process.Start(start)??throw new IOException();
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
