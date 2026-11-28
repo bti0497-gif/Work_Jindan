@@ -103,6 +103,7 @@ internal static class Program
         ProjectWorkspaceChecks.Run(Check,Output);
         ProjectWorkspaceChecks.ManagementScreens(Check);
         ProjectWorkspaceChecks.ProcessStatuses(Check);
+        ProjectWorkspaceChecks.TaskScreens(Check);
         using var server = new FakeServer();
         var context = new StartupUiContext(Path.Combine(Output, "ui-id.json")) { ConfirmExit = _ => false };
         var shell = new MainWindow(server, context, new StartupModuleLoader(AppContext.BaseDirectory));

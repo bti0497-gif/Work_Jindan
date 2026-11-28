@@ -16,6 +16,17 @@ internal sealed class ManagementServerChecks : HttpMessageHandler
         var path=request.RequestUri!.AbsolutePath;
         if(path.Contains("signInWithPassword"))return Reply(new{idToken="fake",localId="uid-"+person,expiresIn="3600"});
         if(path.Contains("/jindan_members/"))return Reply(new{fields=new{person_id=new{stringValue=person},name=new{stringValue="합성 작성자"},userLevel=new{integerValue=admin?"0":"1"},isActive=new{booleanValue=active}}});
+        if(path.EndsWith("documents:runQuery")){
+            var query=JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!["structuredQuery"]!;
+            var filter=query["where"]!["fieldFilter"]!;
+            string field=filter["field"]!["fieldPath"]!.ToString();
+            var value=filter["value"]!;
+            bool permitted=field=="authorId" && value["stringValue"]!.ToString()==person ||
+                field=="isPublic" && value["booleanValue"]!.GetValue<bool>();
+            if(!permitted)return new(HttpStatusCode.Forbidden);
+            return Reply(docs.Where(pair=>pair.Key.StartsWith("jindan_tasks/") && JsonNode.DeepEquals(pair.Value["fields"]![field],value))
+                .Select(pair=>new{document=pair.Value}).ToArray());
+        }
         if(path.EndsWith("documents:commit")){
             if(offline)return new(HttpStatusCode.ServiceUnavailable);
             var writes=JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!["writes"]!.AsArray();
@@ -36,7 +47,10 @@ internal sealed class ManagementServerChecks : HttpMessageHandler
         var keyPath=path.Split("/documents/")[1];
         if(request.Method!=HttpMethod.Get)throw new InvalidOperationException("Unexpected fixture method");
         if(!keyPath.Contains('/'))return Reply(new{documents=docs.Where(x=>x.Key.StartsWith(keyPath+"/")).Select(x=>x.Value).ToArray()});
-        return docs.TryGetValue(keyPath,out var result)?Reply(result):new(HttpStatusCode.NotFound);
+        if(!docs.TryGetValue(keyPath,out var result))return new(HttpStatusCode.NotFound);
+        if(keyPath.StartsWith("jindan_tasks/") && result["fields"]!["isPublic"]!["booleanValue"]!.GetValue<bool>()==false &&
+            result["fields"]!["authorId"]!["stringValue"]!.ToString()!=person)return new(HttpStatusCode.Forbidden);
+        return Reply(result);
     }
     public static async Task Run(Action<bool,string> check){
         var diag=System.IO.Directory.CreateTempSubdirectory("work-diag-").FullName;
@@ -78,10 +92,32 @@ internal sealed class ManagementServerChecks : HttpMessageHandler
         await Save(project with{Action=WorkAction.Delete,Version=row.Version});
         var snapshot=await Read();check(snapshot.Processes.Count==0&&snapshot.Projects.Single().Id=="otherProject"&&f.docs["jindan_projects/project"]["fields"]!["deleted"]!["booleanValue"]!.GetValue<bool>(),"legacy tombstone preserved and hidden");
         await Reject(Task.Run(()=>Save(Enumerable.Repeat(project,501).ToArray())),"WORK_BATCH_LIMIT");
+        var task=new TaskEdit("personal",new DateOnly(2026,11,28),"synthetic-task-marker",false,"");
+        await cloud.SaveTaskAsync(task,default);await cloud.SaveTaskAsync(task,default);
+        await cloud.SaveTaskAsync(task with{Id="shared",IsPublic=true},default);
+        var own=await cloud.ReadTasksAsync(default);
+        check(own.Count==2 && own.All(t=>t.CanEdit),"private and shared own tasks deduplicated across permitted queries");
+        check(f.docs["jindan_tasks/personal"]["fields"]!.AsObject().Select(x=>x.Key).Order().SequenceEqual(
+            new[]{"id","author","authorId","ownerUid","createdAt","updatedAt","deleted","date","content","isPublic"}.Order()),"task field set equals Electron schema");
+        var shared=task with{Id="shared",Version=own.Single(t=>t.Id=="shared").Version,IsPublic=true};
+        await Login("other",true);
+        var visible=await cloud.ReadTasksAsync(default);
+        check(visible.Count==1 && !visible.Single().CanEdit,"even an administrator sees only another member's public task");
+        await Reject(cloud.SaveTaskAsync(task with{Version=own.Single(t=>!t.IsPublic).Version},default),"PROJECT_FILE_ACCESS_DENIED");
+        await Reject(cloud.SaveTaskAsync(shared with{Delete=true},default),"WORK_FORBIDDEN");
+        await Login("member");f.offline=true;
+        await Reject(cloud.SaveTaskAsync(shared with{Content="저장 재시도"},default),"WORK_SAVE_FAILED");f.offline=false;
+        await cloud.SaveTaskAsync(shared with{Content="저장 재시도"},default);
+        await Reject(cloud.SaveTaskAsync(shared,default),"WORK_CONFLICT");
+        var changed=(await cloud.ReadTasksAsync(default)).Single(t=>t.Id=="shared");
+        check(changed.Content=="저장 재시도","task update retries without duplication");
+        f.race=true;await Reject(cloud.SaveTaskAsync(shared with{Version=changed.Version,Delete=true},default),"WORK_CONFLICT");
+        await cloud.SaveTaskAsync(shared with{Version=changed.Version,Delete=true},default);
+        check((await cloud.ReadTasksAsync(default)).Count==1 && f.docs["jindan_tasks/shared"]["fields"]!["deleted"]!["booleanValue"]!.GetValue<bool>(),"task logical delete hides row");
         f.active=false;await Reject(Save(project with{Id="blocked"}),"FIREBASE_MEMBER_DISABLED");
         DiagnosticLog.Close();
         var all=string.Join("\n",System.IO.Directory.EnumerateFiles(diag,"*.jsonl").Select(System.IO.File.ReadAllText));
         var decoded=System.Text.RegularExpressions.Regex.Unescape(all);
-        check(all.Contains("WORK_CONFLICT")&&all.Contains("process.complete")&&!decoded.Contains("합성 시설")&&!decoded.Contains("현장 재조사")&&!all.Contains("uid-member"),"diagnostic events keep codes and omit document and identity values");
+        check(all.Contains("WORK_CONFLICT")&&all.Contains("process.complete")&&!decoded.Contains("합성 시설")&&!decoded.Contains("현장 재조사")&&!all.Contains("uid-member")&&!all.Contains("synthetic-task-marker"),"diagnostic events keep codes and omit document and identity values");
     }
 }

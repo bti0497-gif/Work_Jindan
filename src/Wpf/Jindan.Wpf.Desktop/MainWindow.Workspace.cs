@@ -25,6 +25,12 @@ public partial class MainWindow
         }
         ShowWorkspace(false);
     }
+    void ManageTasks(object sender,RoutedEventArgs e){
+        if(workspace==null)return;
+        var dialog=new TeamTaskWindow(workspace.TeamTasks){Owner=this};
+        dialog.Saved+=()=>{if(WorkspaceHost.Children.OfType<ProjectOverview>().Any())ShowWorkspace(false);};
+        dialog.ShowDialog();
+    }
     void ManageProjects(object sender,RoutedEventArgs e){
         if(workspace!=null)OpenManagement(new ProjectManagement(workspace.Management, id =>
             id!=CurrentProject?.Id || (reportStudio==null && explorer?.HasEditingFiles!=true && explorer?.HasPendingTransfers!=true)));

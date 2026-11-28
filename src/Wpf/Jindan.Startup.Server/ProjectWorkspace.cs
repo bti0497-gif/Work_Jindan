@@ -6,7 +6,7 @@ using Jindan.Infrastructure.Cloud;
 using Jindan.Infrastructure.Drive;
 namespace Jindan.Startup.Server;
 
-internal sealed partial class ProjectWorkspace(ProjectChoice choice, ProjectFile77 manifest, CloudReadService71 server, string user, string display, DriveGrantVault vault, Func<bool> authorized) : IProjectWorkspace, IProjectDriveWrites, IProjectDriveEditing, IProjectTrash, IWorkManagement, IDriveListingProvider
+internal sealed partial class ProjectWorkspace(ProjectChoice choice, ProjectFile77 manifest, CloudReadService71 server, string user, string display, DriveGrantVault vault, Func<bool> authorized) : IProjectWorkspace, IProjectDriveWrites, IProjectDriveEditing, IProjectTrash, IWorkManagement, ITeamTasks, IDriveListingProvider
 {
     // Each selected project has a separate root, token and reachable-file set.
     private readonly CloudReadService71 drive = new(){GrantVault=vault};
@@ -24,6 +24,11 @@ internal sealed partial class ProjectWorkspace(ProjectChoice choice, ProjectFile
         var rows = await server.ReadProcessesAsync(manifest.Server.ScopeProjectId, ct);
         return rows.Select(r => r with {ProjectId=choice.Id}).ToArray();
     }
+    public ITeamTasks TeamTasks => this;
+    public Task<IReadOnlyList<TeamTask>> ReadTasksAsync(CancellationToken ct)
+    { RequireSession(); return server.ReadTasksAsync(ct); }
+    public Task SaveTaskAsync(TaskEdit edit, CancellationToken ct)
+    { RequireSession(); return server.SaveTaskAsync(edit,ct); }
     public Task<int> PersonalTaskCountAsync(DateOnly day,CancellationToken ct)
     { RequireSession(); return server.PersonalTaskCountAsync(day,ct); }
     readonly SemaphoreSlim connecting=new(1);
