@@ -4,6 +4,7 @@ using Jindan.Startup;
 using Jindan.Fluent.Shared;
 using Jindan.Modules.Dashboard;
 using Jindan.Modules.Processes;
+using Jindan.Modules.Projects;
 using Jindan.Modules.Photos;
 using Jindan.Modules.Tasks;
 using Jindan.Modules.Files;
@@ -24,6 +25,24 @@ public partial class MainWindow
         }
         ShowWorkspace(false);
     }
+    void ManageProjects(object sender,RoutedEventArgs e){
+        if(workspace!=null)OpenManagement(new ProjectManagement(workspace.Management, id =>
+            id!=CurrentProject?.Id || (reportStudio==null && explorer?.HasEditingFiles!=true && explorer?.HasPendingTransfers!=true)));
+    }
+    void ManageProcesses(object sender,RoutedEventArgs e)=>OpenProcesses();
+    void OpenProcesses(){if(workspace!=null)OpenManagement(new ProcessManagement(workspace.Management));}
+    void OpenManagement(ManagementDialog dialog){
+        dialog.Owner=this;
+        dialog.Saved+=()=>{
+            if(workspace==null||context.SelectedProject==null)return;
+            if(workspace.Project.Fields.GetValueOrDefault("deleted")=="true")return;
+            context.RefreshProject(workspace.Project);
+            AppTitle.Title=Title=$"더죤환경기술 · {context.SelectedProject!.Name}";
+            if(WorkspaceHost.Children.OfType<ProjectOverview>().Any())ShowWorkspace(false);
+        };
+        dialog.ShowDialog();
+        if(workspace?.Project.Fields.GetValueOrDefault("deleted")=="true")RunStartup(true);
+    }
     void OpenDashboard(object sender,RoutedEventArgs e) => ShowWorkspace(false);
     void OpenExplorer(object sender,RoutedEventArgs e) => ShowWorkspace(true);
     void ShowWorkspace(bool files)
@@ -35,6 +54,6 @@ public partial class MainWindow
             explorer.SendSource+=OpenReportSource;
         }
         WorkspaceHost.Children.Add(files ? explorer! :
-            new ProjectOverview(workspace,new PersonalTaskSection(),new ProcessSection(),new ProjectGallery()));
+            new ProjectOverview(workspace,new PersonalTaskSection(),new ProcessSection(OpenProcesses),new ProjectGallery()));
     }
 }

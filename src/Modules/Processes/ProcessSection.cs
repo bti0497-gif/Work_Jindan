@@ -4,13 +4,14 @@ using Jindan.Fluent.Shared;
 using static Jindan.Fluent.Shared.ProjectPanels;
 using Jindan.Core;
 namespace Jindan.Modules.Processes;
-public sealed class ProcessSection : IProjectSection
+public sealed class ProcessSection(Action? manage=null) : IProjectSection
 {
     public bool UsesProcessList => true;
     public System.Windows.FrameworkElement Create(IProjectWorkspace workspace,IReadOnlyList<WorkRecord> processes,DateOnly today)
     {
         var panel=new W.StackPanel();
         panel.Children.Add(Text("공정별 진행 상황",18));
+        if(manage!=null)panel.Children.Add(Action("공정 관리","WorkspaceQuiet",(_,_)=>manage()));
         foreach(var process in processes)
         {
             var state=Schedule.Get(process.Fields,today);

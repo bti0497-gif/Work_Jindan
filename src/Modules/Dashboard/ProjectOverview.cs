@@ -27,7 +27,7 @@ public sealed class ProjectOverview : W.ScrollViewer
                 var rows=await workspace.ProcessesAsync(lifetime.Token);
                 lifetime.Token.ThrowIfCancellationRequested();
                 var percent=Schedule.ProjectProgress(project,rows,today);
-                status.Text=$"{Schedule.Get(project.Fields,today).Status}   ·   일정 진행률 {percent}%   ·   완료 공정 {rows.Count(r=>r.Fields.GetValueOrDefault("isCompleted")=="true")} / {rows.Count}";
+                status.Text=$"{Schedule.ProjectStatus(Schedule.Get(project.Fields,today),rows.Select(r=>r.Fields.GetValueOrDefault("isCompleted")=="true"))}   ·   일정 진행률 {percent}%   ·   완료 공정 {rows.Count(r=>r.Fields.GetValueOrDefault("isCompleted")=="true")} / {rows.Count}";
                 progress.IsIndeterminate=false;progress.Value=percent;
                 foreach(var section in sections)body.Children.Add(section.Create(workspace,rows,today));
                 DiagnosticLog.Write("dashboard","module.open","success");

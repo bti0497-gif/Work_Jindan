@@ -75,6 +75,14 @@
           "Jindan.Wpf.Shared": "[1.0.0, )"
         }
       },
+      "jindan.modules.projects": {
+        "type": "Project",
+        "dependencies": {
+          "Jindan.Core": "[1.0.0, )",
+          "Jindan.Desktop.Contracts": "[1.0.0, )",
+          "Jindan.Wpf.Shared": "[1.0.0, )"
+        }
+      },
       "jindan.modules.tasks": {
         "type": "Project",
         "dependencies": {

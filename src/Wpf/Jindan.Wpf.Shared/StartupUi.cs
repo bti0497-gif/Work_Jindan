@@ -18,6 +18,19 @@ public sealed class StartupUiContext(string preferencesPath, Action<string, stri
     public string PreferencesPath { get; } = preferencesPath;
     public ProjectChoice? SelectedProject { get; set; }
     public Jindan.Contracts.ProjectFiles.ProjectFile77? ProjectFile { get; set; }
+    public void RefreshProject(Jindan.Contracts.WorkRecord record)
+    {
+        if (SelectedProject is not {} current || current.Id != record.Id) return;
+        var fields = record.Fields;
+        var choice = current with {
+            Name = fields["title"], StartDate = fields["startDate"], EndDate = fields["endDate"],
+            Description = fields.GetValueOrDefault("content", current.Description)
+        };
+        SelectedProject = choice;
+        if (ProjectFile is {} file)
+            ProjectFile = file with { Project = file.Project with { Name = choice.Name, StartDate = choice.StartDate,
+                EndDate = choice.EndDate, Description = choice.Description } };
+    }
     public bool ExitRequested { get; set; }
     public bool LoginRequired { get; set; }
     public bool CanCancelProjectSelection { get; init; }
