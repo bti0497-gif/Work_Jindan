@@ -21,7 +21,7 @@ python tools/release.py drive-setup --client-json "$client" --drive-config "$cfg
 # 4. 두 폴더를 ID로 읽어 확인
 python tools/release.py drive-check --drive-config "$cfg"
 # 5. 운영 설치 파일 생성 및 SHA-256 확인
-python tools/release.py installer --drive-config "$cfg" --public "$sec\publisher.pem" --out F:\배포작업\v1
+python tools/release.py installer --project-drive-client "$client" --drive-config "$cfg" --public "$sec\publisher.pem" --out F:\배포작업\v1
 Get-FileHash F:\배포작업\v1\Jindan-Setup.exe
 # 6. 설치 후 대상 PC에서 안전하게 전달받은 설정 한 개를 설치 루트에 공급
 Copy-Item -LiteralPath "$cfg" -Destination "$env:LOCALAPPDATA\Programs\Deojon.Jindan\config\diagnostic-drive.json"
