@@ -102,6 +102,7 @@ internal static class Program
         Branding.ApplyAccent();
         ProjectWorkspaceChecks.Run(Check,Output);
         ProjectWorkspaceChecks.ManagementScreens(Check);
+        ProjectWorkspaceChecks.ProcessStatuses(Check);
         using var server = new FakeServer();
         var context = new StartupUiContext(Path.Combine(Output, "ui-id.json")) { ConfirmExit = _ => false };
         var shell = new MainWindow(server, context, new StartupModuleLoader(AppContext.BaseDirectory));

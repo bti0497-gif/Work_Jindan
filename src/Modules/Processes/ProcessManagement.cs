@@ -15,7 +15,7 @@ public sealed class ProcessManagement : ManagementDialog
     sealed class Row(ManagedWork item,ScheduleState schedule){
         public ManagedWork Item=>item;public bool Checked{get;set;}=item.Completed; public bool CanCheck=>!item.Completed;
         public string Title=>item.Title;public string Start=>item.Start;public string End=>item.End;public string Author=>item.Author;
-        public string State=>item.Completed?"완료":schedule.Status=="미완료"?"지연":schedule.Status;
+        public string State=>schedule.Status;
         public int Progress=>schedule.Progress;
     }
     string SelectedProjectId=>projects.SelectedItem is ManagedWork p?(p.ProcessScope==""?p.Id:p.ProcessScope):"";

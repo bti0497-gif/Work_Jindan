@@ -15,8 +15,7 @@ public sealed class ProcessSection(Action? manage=null) : IProjectSection
         foreach(var process in processes)
         {
             var state=Schedule.Get(process.Fields,today);
-            var complete=process.Fields.GetValueOrDefault("isCompleted")=="true";
-            panel.Children.Add(Text($"{process.Fields["title"]}   ·   {(complete?"완료":state.Status)}   ·   {state.Progress}%"));
+            panel.Children.Add(Text($"{process.Fields["title"]}   ·   {state.Status}   ·   {state.Progress}%"));
             panel.Children.Add(new W.ProgressBar {Value=state.Progress,Maximum=100,Height=5});
             panel.Children.Add(Text($"{process.Fields["startDate"]} – {process.Fields["endDate"]}",12));
         }
