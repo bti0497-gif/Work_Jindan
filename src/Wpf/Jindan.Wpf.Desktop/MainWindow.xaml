@@ -16,8 +16,8 @@
      <MenuItem Header="드라이브 파일 탐색기" Click="OpenExplorer" /><MenuItem Header="프로젝트 보고서 저장 폴더 지정…" Click="ChooseReportFolder" />
      <MenuItem Header="프로젝트 보고서 저장 폴더 열기" Click="OpenReportFolder" />
     </MenuItem><MenuItem Header="할일관리" Click="ManageTasks" />
-    <MenuItem x:Name="ReportStudioMenu" Header="보고서 스튜디오" Click="OpenReportStudio" /><MenuItem Header="전체게시판" IsEnabled="False" />
-    <MenuItem Header="회원관리" IsEnabled="False" /><MenuItem Header="설정"><MenuItem Header="진단 로그 묶음 만들기…" Click="BundleDiagnostics" /><MenuItem Header="내 AI 구독 연결…" Click="ConnectAiSubscription" /><MenuItem Header="로그아웃" Click="Logout" /></MenuItem>
+    <MenuItem x:Name="ReportStudioMenu" Header="보고서 스튜디오" Click="OpenReportStudio" /><MenuItem Header="전체게시판" Click="OpenBoard" />
+    <MenuItem x:Name="MembersMenu" Header="회원관리" IsEnabled="False" Click="OpenMembers" /><MenuItem Header="설정"><MenuItem Header="내 비밀번호 변경…" Click="OwnPassword"/><MenuItem Header="진단 로그 묶음 만들기…" Click="BundleDiagnostics" /><MenuItem Header="내 AI 구독 연결…" Click="ConnectAiSubscription" /><MenuItem Header="로그아웃" Click="Logout" /></MenuItem>
    </Menu>
   </Border>
   <TextBlock x:Name="UpdateNotice" Grid.Row="1" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="6,0" Background="{DynamicResource ApplicationBackgroundBrush}" Visibility="Collapsed" Text="업데이트를 받았습니다. 다음 실행에 적용됩니다." />

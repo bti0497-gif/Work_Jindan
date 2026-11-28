@@ -23,8 +23,12 @@ public partial class MainWindow
             try { workspace=factory.OpenWorkspace(project,manifest); }
             catch (Jindan.Contracts.Cloud.CloudConnectionException error) { DiagnosticLog.Caught("host",error); }
         }
+        MembersMenu.IsEnabled=workspace?.Members.IsAdmin==true;
         ShowWorkspace(false);
     }
+    void OpenBoard(object sender,RoutedEventArgs e){if(workspace!=null)new Jindan.Modules.Board.TeamBoardWindow(workspace.Board){Owner=this}.ShowDialog();}
+    void OpenMembers(object sender,RoutedEventArgs e){if(workspace?.Members.IsAdmin==true)new Jindan.Modules.Members.TeamMembersWindow(workspace.Members){Owner=this}.ShowDialog();}
+    void OwnPassword(object sender,RoutedEventArgs e){if(workspace!=null)new Jindan.Modules.Members.OwnPasswordWindow(workspace.Members){Owner=this}.ShowDialog();}
     void ManageTasks(object sender,RoutedEventArgs e){
         if(workspace==null)return;
         var dialog=new TeamTaskWindow(workspace.TeamTasks){Owner=this};

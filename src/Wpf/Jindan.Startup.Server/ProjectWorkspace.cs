@@ -6,7 +6,7 @@ using Jindan.Infrastructure.Cloud;
 using Jindan.Infrastructure.Drive;
 namespace Jindan.Startup.Server;
 
-internal sealed partial class ProjectWorkspace(ProjectChoice choice, ProjectFile77 manifest, CloudReadService71 server, string user, string display, DriveGrantVault vault, Func<bool> authorized) : IProjectWorkspace, IProjectDriveWrites, IProjectDriveEditing, IProjectTrash, IWorkManagement, ITeamTasks, IDriveListingProvider
+internal sealed partial class ProjectWorkspace(ProjectChoice choice, ProjectFile77 manifest, CloudReadService71 server, string user, string display, DriveGrantVault vault, Func<bool> authorized) : IProjectWorkspace, IProjectDriveWrites, IProjectDriveEditing, IProjectTrash, IWorkManagement, ITeamTasks, ITeamBoard, ITeamMembers, IDriveListingProvider
 {
     // Each selected project has a separate root, token and reachable-file set.
     private readonly CloudReadService71 drive = new(){GrantVault=vault};
@@ -142,5 +142,5 @@ internal sealed partial class ProjectWorkspace(ProjectChoice choice, ProjectFile
         Change(()=>drive.UploadAsync(folder,name,input,progress,ct),null,folder);
     public Task DownloadAsync(string file,Stream output,CancellationToken ct)
     { RequireSession(); return drive.DownloadDriveAsync(file,output,ct); }
-    public void Dispose() { cache?.Dispose(); drive.Dispose(); }
+    public void Dispose() { cache?.Dispose(); drive.Dispose(); boardDrive.Dispose(); }
 }

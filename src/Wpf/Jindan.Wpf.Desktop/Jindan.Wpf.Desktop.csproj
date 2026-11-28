@@ -3,6 +3,8 @@
   <PropertyGroup><StudioPackageRoot Condition="'$(StudioPackageRoot)' == ''">$(MSBuildProjectDirectory)/../../../artifacts/report-studio-package</StudioPackageRoot></PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Jindan.Wpf.Startup.Tests" />
+    <ProjectReference Include="../../Modules/Board/Jindan.Modules.Board.csproj" />
+    <ProjectReference Include="../../Modules/Members/Jindan.Modules.Members.csproj" />
     <ProjectReference Include="../../Modules/Projects/Jindan.Modules.Projects.csproj" />
     <ProjectReference Include="../../Modules/Processes/Jindan.Modules.Processes.csproj" />
     <ProjectReference Include="../../Modules/Tasks/Jindan.Modules.Tasks.csproj" />
