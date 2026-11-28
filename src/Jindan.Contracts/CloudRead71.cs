@@ -5,7 +5,7 @@ namespace Jindan.Contracts.Cloud;
 public interface ICloudWorkspaceAccess { ICloudReadService Cloud { get; } }
 public sealed record CloudStatus(bool DriveConnected, bool BoardConnected);
 public sealed record CloudAttachment(string Id, string Name, long Size, string MimeType);
-public sealed record CloudPost(string Id, string Title, string Content, string Author, string UpdatedAt, IReadOnlyList<CloudAttachment> Attachments);
+public sealed record CloudPost(string Id, string Title, string Content, string Author, string UpdatedAt, IReadOnlyList<CloudAttachment> Attachments) { public string Version {get;init;}=""; public string CreatedAt {get;init;}=""; public bool CanEdit {get;init;} }
 public sealed record CloudComment(string Id, string Content, string Author, string CreatedAt);
 public interface ICloudReadService : IDisposable
 {

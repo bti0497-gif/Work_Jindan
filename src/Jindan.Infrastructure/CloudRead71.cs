@@ -112,7 +112,7 @@ public sealed partial class CloudReadService71 : ICloudReadService
         var profile = await JsonAsync(Firestore(projectId) + "/jindan_members/" + Uri.EscapeDataString(uid), access, null, token);
         var fields = profile.GetProperty("fields");
         Require(fields.TryGetProperty("isActive", out var active) && active.GetProperty("booleanValue").GetBoolean() && Field(fields, "person_id") == identity, "FIREBASE_MEMBER_DISABLED");
-        token.ThrowIfCancellationRequested(); boardProject = projectId; boardUid = uid; boardExpiry = Expiry(result); boardToken = access;
+        token.ThrowIfCancellationRequested(); boardApiKey=apiKey; boardProject = projectId; boardUid = uid; boardExpiry = Expiry(result); boardToken = access;
         member75 = ReadMember75(fields, uid, identity); return true;
     }, ct);
     static DateTimeOffset Expiry(JsonElement result) { var text = Text(result, "expiresIn"); var seconds = int.TryParse(text, out var n) ? n : result.TryGetProperty("expires_in", out var expiry) && expiry.TryGetInt32(out n) ? n : 0; Require(seconds > 0, "CLOUD_TOKEN_INVALID"); return DateTimeOffset.UtcNow.AddSeconds(Math.Min(seconds, 3600) - 30); }
@@ -134,22 +134,54 @@ public sealed partial class CloudReadService71 : ICloudReadService
             if (!entireWorkList) Require(all.Count <= 2000 && pages.Count < 30, "CLOUD_LIST_LIMIT"); next = Text(page, "nextPageToken"); Require(next.Length == 0 || pages.Add(next), "CLOUD_PAGE_INVALID");
         } while (next.Length > 0); return all;
     }
-    public Task<IReadOnlyList<CloudPost>> ListBoardAsync(string menu, CancellationToken ct) => Run<IReadOnlyList<CloudPost>>("board.list", async token =>
+    static List<CloudAttachment> BoardAttachments(JsonElement f)
     {
-        Require(menu is "전체게시판" or "본사공지", "BOARD_MENU_INVALID"); await CheckMember(token); var result = new List<CloudPost>();
-        foreach (var doc in await Documents("jindan_board_posts", token)) {
-            var f = doc.GetProperty("fields"); if (Field(f, "menu") != menu || f.GetProperty("deleted").GetProperty("booleanValue").GetBoolean()) continue;
-            var id = Field(f, "id"); Require(Text(doc, "name").EndsWith("/jindan_board_posts/" + id, StringComparison.Ordinal) && id.Length > 0 && !id.Contains('/'), "BOARD_SCHEMA_INVALID");
-            var attachments = new List<CloudAttachment>();
+        var attachments = new List<CloudAttachment>();
             if (f.TryGetProperty("attachments", out var a) && a.GetProperty("arrayValue").TryGetProperty("values", out var values)) foreach (var value in values.EnumerateArray()) { var v = value.GetProperty("mapValue").GetProperty("fields"); attachments.Add(new(Field(v, "id"), Field(v, "name"), v.TryGetProperty("size", out var size) && long.TryParse(Text(size, "integerValue"), out var length) ? length : 0, Field(v, "mimeType"))); }
-            Require(attachments.Count <= 10, "BOARD_SCHEMA_INVALID"); result.Add(new(id, Field(f, "title"), Field(f, "content"), Field(f, "author"), Field(f, "updatedAt"), attachments));
+        return attachments;
+    }
+    async Task<List<JsonElement>> BoardQuery(string collection,string field,string value,CancellationToken ct)
+    {
+        var result=new List<JsonElement>();string? last=null;
+        // A page of ten maximum-size posts stays below the bounded JSON reader.
+        while(true){
+            var query=new Dictionary<string,object>{
+                ["from"]=new[]{new{collectionId=collection}},
+                ["where"]=new{fieldFilter=new{field=new{fieldPath=field},op="EQUAL",value=String77(value)}},
+                ["orderBy"]=new[]{new{field=new{fieldPath="__name__"},direction="ASCENDING"}},["limit"]=10};
+            if(last!=null)query["startAt"]=new{values=new[]{new{referenceValue=last}},before=false};
+            var response=await JsonAsync(Firestore(boardProject)+":runQuery",boardToken,new{structuredQuery=query},ct);
+            var page=response.EnumerateArray().Where(r=>r.TryGetProperty("document",out _)).Select(r=>r.GetProperty("document")).ToArray();
+            result.AddRange(page);if(page.Length<10)return result;
+            var cursor=Text(page[^1],"name");Require(cursor.Length>0&&cursor!=last,"CLOUD_PAGE_INVALID");last=cursor;
         }
-        posts.Clear(); foreach (var post in result) posts.Add(post.Id); return result.OrderByDescending(p => p.UpdatedAt, StringComparer.Ordinal).ToArray();
-    }, ct);
+    }
+    CloudPost? BoardPost(JsonElement doc,string menu)
+    {
+        var f=doc.GetProperty("fields");
+        if(Field(f,"menu")!=menu||Boolean77(f,"deleted"))return null;
+        var id=Field(f,"id");Require(id.Length>0&&!id.Contains('/')&&Text(doc,"name").EndsWith("/jindan_board_posts/"+id,StringComparison.Ordinal),"BOARD_SCHEMA_INVALID");
+        var files=BoardAttachments(f);Require(files.Count<=10,"BOARD_SCHEMA_INVALID");
+        return new(id,Field(f,"title"),Field(f,"content"),Field(f,"author"),Field(f,"updatedAt"),files){
+            Version=Text(doc,"updateTime"),CreatedAt=Field(f,"createdAt"),CanEdit=Field(f,"ownerUid")==Member75.Uid||IsTeamAdmin};
+    }
+    public Task<CloudPost?> GetBoardPostAsync(string menu,string id,CancellationToken ct)=>Run<CloudPost?>("board.list",async token=>{
+        RequireProjectId77(id);await CheckMember(token);
+        var doc=await OptionalDocument77("jindan_board_posts",id,token);
+        var post=doc.HasValue?BoardPost(doc.Value,menu):null;
+        if(post!=null)posts.Add(post.Id);else posts.Remove(id);
+        return post;
+    },ct);
+    public Task<IReadOnlyList<CloudPost>> ListBoardAsync(string menu,CancellationToken ct)=>Run<IReadOnlyList<CloudPost>>("board.list",async token=>{
+        Require(menu is "전체게시판" or "본사공지","BOARD_MENU_INVALID");await CheckMember(token);
+        var rows=(await BoardQuery("jindan_board_posts","menu",menu,token)).Select(d=>BoardPost(d,menu)).OfType<CloudPost>().ToArray();
+        posts.Clear();foreach(var row in rows)posts.Add(row.Id);
+        return rows.OrderByDescending(p=>p.CreatedAt.Length==0?p.UpdatedAt:p.CreatedAt,StringComparer.Ordinal).ToArray();
+    },ct);
     public Task<IReadOnlyList<CloudComment>> ListCommentsAsync(string postId, CancellationToken ct) => Run<IReadOnlyList<CloudComment>>("board.comments", async token =>
     {
         Require(posts.Contains(postId), "BOARD_SELECTION_REQUIRED"); await CheckMember(token);
-        var rows = await Documents("jindan_board_comments", token);
+        var rows = await BoardQuery("jindan_board_comments","postId",postId,token);
         return rows.Select(x => x.GetProperty("fields")).Where(f => Field(f, "postId") == postId).Select(f => new CloudComment(Field(f, "id"), Field(f, "content"), Field(f, "author"), Field(f, "createdAt"))).OrderBy(x => x.CreatedAt, StringComparer.Ordinal).ToArray();
     }, ct);
     public Task ConnectDriveAsync(string clientId, string clientSecret, string rootId, CancellationToken ct)=>ConnectProjectDriveAsync(clientId,clientSecret,rootId,true,ct);

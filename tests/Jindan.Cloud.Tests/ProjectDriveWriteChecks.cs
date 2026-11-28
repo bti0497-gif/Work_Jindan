@@ -121,6 +121,7 @@ internal static class ProjectDriveWriteChecks
             await resumed.ConnectDriveAsync("test.apps.googleusercontent.com","synthetic","root",default);
             check(resumed.Status.DriveConnected && vault.Read("other-client")==null && new DriveGrantVault(Path.Combine(logRoot,"grants"),"other-member").Read("test.apps.googleusercontent.com")==null,"DPAPI silent refresh scoped to app member and client");
         }
+        await BoardResourceChecks(check,vault);
         var closingWorkspace=new DriveGrantVault(Path.Combine(logRoot,"grants"),"synthetic-member");
         vault.Forget();
         try{closingWorkspace.Save(new("test.apps.googleusercontent.com","stale-token",true));throw new Exception("late token resurrected");}
@@ -129,9 +130,36 @@ internal static class ProjectDriveWriteChecks
         check(upgrades==2,"one accepted write consent reused for subsequent mutations");
     }
 
+    static async Task BoardResourceChecks(Action<bool,string> check,DriveGrantVault vault)
+    {
+        var fake=new DriveFixture { BoardMode=true };
+        using var cloud=new CloudReadService71(handler:fake,browser:_=>throw new Exception("unexpected consent")){GrantVault=vault};
+        await cloud.ConnectDriveAsync("test.apps.googleusercontent.com","synthetic","root",default);
+        var first=cloud.BoardUploads();var second=cloud.BoardUploads();
+        using var bytes=new MemoryStream([11,12]);
+        var a=await first.UploadAsync("first.pdf",bytes,default);var b=await second.UploadAsync("next.pdf",bytes,default);
+        var system=fake.Nodes.Single(n=>n.Value.Name==".system").Key;
+        var folder=fake.Nodes.Single(n=>n.Value.Name=="resources").Key;
+        check(fake.Nodes[system].Parent=="root" && fake.Nodes[folder].Parent==system && fake.Nodes[a.Id].Parent==folder,"board uploads create exactly the two shared folders and use their direct child");
+        fake.Nodes[folder]=fake.Nodes[folder] with{Name="ReSoUcEs"};
+        using var copy=new MemoryStream();await cloud.BoardDownloadAsync(a.Id,copy,default);
+        check(copy.ToArray().SequenceEqual(bytes.ToArray()),"board attachment downloads from legacy resource directory");
+        async Task Refused(Task action){try{await action;throw new Exception("accepted outside board resources");}catch(CloudConnectionException e){check(e.Message=="DRIVE_FOLDER_SCOPE","dedicated board boundary rejects outside or ambiguous path");}}
+        await Refused(cloud.BoardDownloadAsync("file",Stream.Null,default));
+        fake.Nodes["duplicate"]=new("resources",system);
+        await Refused(first.RollbackAsync(default));fake.Nodes.Remove("duplicate");
+        fake.Nodes[a.Id]=fake.Nodes[a.Id] with{Parent="a"};await Refused(first.RollbackAsync(default));
+        fake.Nodes[a.Id]=fake.Nodes[a.Id] with{Parent=folder};
+        second.Accept();await first.RollbackAsync(default);await second.RollbackAsync(default);
+        await first.RollbackAsync(default);
+        check(fake.Nodes[a.Id].Trashed && !fake.Nodes[b.Id].Trashed && !fake.Nodes["file"].Trashed,"rollback touches only an unaccepted upload in its own compose session");
+    }
+
     sealed record Node(string Name,string Parent,bool Folder=true,bool Trashed=false);
     sealed class DriveFixture:HttpMessageHandler
     {
+        public bool BoardMode;
+        readonly Dictionary<string,byte[]> media=new();
         public int Mutations,Probes;
         public readonly Dictionary<string,Node> Nodes=new(){
             ["root"]=new("Root",""),["a"]=new("A","root"),["b"]=new("B","a"),["json"]=new("json","root"),
@@ -154,6 +182,7 @@ internal static class ProjectDriveWriteChecks
             }
             if(uri.Host!="www.googleapis.com")throw new Exception("unexpected remote host in fixture");
             if(r.Method==HttpMethod.Get){
+                if(BoardMode && q["alt"]=="media")return new(HttpStatusCode.OK){Content=new ByteArrayContent(media[path.Split('/').Last()])};
                 if(path.EndsWith("/revisions"))return Json(new{revisions=new[]{new{id="1",size="2",keepForever=pinned,lastModifyingUser=new{displayName="fixture"}},new{id="2",size="2",keepForever=false,lastModifyingUser=new{displayName="fixture"}}}});
                 if(path.EndsWith("/revisions/1") && q["alt"]=="media")return new(pinned?HttpStatusCode.OK:HttpStatusCode.Forbidden){Content=new ByteArrayContent([31,41])};
                 if(path=="/drive/v3/files"){
@@ -165,6 +194,9 @@ internal static class ProjectDriveWriteChecks
                 var id=path.Split('/').Last();var metadata=Json(FileRow(id,Nodes[id]));metadata.Headers.ETag=new(JsonSerializer.Serialize(revision.ToString()));return metadata;
             }
             Mutations++;
+            if(BoardMode&&r.Method==HttpMethod.Put){
+                var id=q["upload_id"]!;media[id]=await r.Content!.ReadAsByteArrayAsync(ct);return Json(new{id});
+            }
             if(q["upload_id"]=="revision" && r.Method==HttpMethod.Put){
                 if(r.Headers.IfMatch.Single().Tag!=JsonSerializer.Serialize(revision.ToString()))return new(HttpStatusCode.PreconditionFailed);
                 var chunk=await r.Content!.ReadAsByteArrayAsync(ct);VersionUpload.Write(chunk);
@@ -194,11 +226,16 @@ internal static class ProjectDriveWriteChecks
             }
             using var content=JsonDocument.Parse(await r.Content!.ReadAsByteArrayAsync(ct));var data=content.RootElement;
             if(path.StartsWith("/upload/")){
+                if(BoardMode){
+                    string id="upload-"+Mutations;
+                    Nodes[id]=new(data.GetProperty("name").GetString()!,data.GetProperty("parents")[0].GetString()!,false);
+                    var session=Json(new{});session.Headers.Location=new Uri("https://www.googleapis.com/upload/drive/v3/files?upload_id="+id);return session;
+                }
                 if(!rateLimited){rateLimited=true;return new(HttpStatusCode.TooManyRequests);}
                 var reply=Json(new{});reply.Headers.Location=new Uri("https://www.googleapis.com/upload/drive/v3/files?upload_id=fake");return reply;
             }
             if(path.EndsWith("/copy")){Nodes["copy"]=new(data.GetProperty("name").GetString()!,data.GetProperty("parents")[0].GetString()!,false);return Json(new{id="copy"});}
-            if(r.Method==HttpMethod.Post){Nodes.Add("new",new(data.GetProperty("name").GetString()!,data.GetProperty("parents")[0].GetString()!));}
+            if(r.Method==HttpMethod.Post){Nodes.Add(BoardMode?"folder-"+Mutations:"new",new(data.GetProperty("name").GetString()!,data.GetProperty("parents")[0].GetString()!));}
             else if(r.Method==HttpMethod.Patch){
                 var id=path.Split('/').Last();var node=Nodes[id];
                 if(data.TryGetProperty("name",out var name))node=node with{Name=name.GetString()!};

@@ -4,6 +4,8 @@ namespace Jindan.Contracts;
 
 public interface IProjectWorkspace : IDisposable
 {
+    ITeamBoard Board => throw new NotSupportedException();
+    ITeamMembers Members => throw new NotSupportedException();
     ITeamTasks TeamTasks => throw new NotSupportedException();
     IWorkManagement Management => throw new NotSupportedException();
     WorkRecord Project { get; }

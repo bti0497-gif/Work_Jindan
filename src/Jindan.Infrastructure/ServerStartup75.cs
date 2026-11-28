@@ -6,7 +6,7 @@ using Jindan.Contracts.Cloud;
 
 namespace Jindan.Infrastructure.Cloud;
 
-public sealed record ServerMember75(string Uid, string PersonId, string Name, string Role);
+public sealed record ServerMember75(string Uid, string PersonId, string Name, string Role){public string Position{get;init;}="";}
 public sealed record ServerSettings75(string ProjectId, string ApiKey)
 {
     public static ServerSettings75 Read(string path) => JsonSerializer.Deserialize<ServerSettings75>(File.ReadAllText(path)) ?? throw new InvalidDataException();
@@ -20,7 +20,7 @@ public sealed partial class CloudReadService71
     {
         var level = fields.TryGetProperty("userLevel", out var value) ? Text(value, "integerValue") : "";
         if (level.Length == 0 && fields.TryGetProperty("userLevel", out value)) level = Text(value, "stringValue");
-        return new(uid, personId, Field(fields, "name") is { Length: > 0 } name ? name : personId, level == "0" ? "admin" : "editor");
+        return new(uid, personId, Field(fields, "name") is { Length: > 0 } name ? name : personId, level == "0" ? "admin" : "editor"){Position=Field(fields,"position")};
     }
     public Task<ServerMember75> Authenticate75Async(ServerSettings75 settings, string id, string password, CancellationToken ct = default) => AuthenticateCore75(settings, id, password, ct);
     async Task<ServerMember75> AuthenticateCore75(ServerSettings75 settings, string id, string password, CancellationToken ct)

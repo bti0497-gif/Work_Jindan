@@ -66,7 +66,7 @@ var pending = service.ListBoardAsync("전체게시판", default);
 await handler.MemberStarted.Task.WaitAsync(TimeSpan.FromSeconds(5)); service.Disconnect(); handler.BlockMember.SetResult(true);
 try { await pending; throw new Exception("Cancelled response escaped"); } catch (OperationCanceledException) { Check(!service.Status.BoardConnected, "Disconnect invalidates an in-flight response"); }
 handler.BlockMember = null;
-Check(handler.Requests.All(x => x.Method == "GET" || x.Path.Contains("signInWithPassword") || x.Path == "/token"), "No cloud write endpoint invoked");
+Check(handler.Requests.All(x => x.Method == "GET" || x.Path.Contains("signInWithPassword") || x.Path == "/token" || (x.Method=="POST" && x.Path.EndsWith("documents:runQuery"))), "No cloud write endpoint invoked");
 var records = string.Join("", Directory.GetFiles(folder, "*.jsonl").Select(File.ReadAllText));
 Check(!new[] { "fixture-secret", "fixture-password", "fixture-token", "fixture-id", "Fixture</b>", "fixture-file" }.Any(records.Contains), "Diagnostic logs exclude credentials and contents");
 var package = Path.Combine(folder, "package"); Directory.CreateDirectory(package);
@@ -100,8 +100,12 @@ sealed class Fixture : HttpMessageHandler
         else {
             if (request.Headers.Authorization?.Parameter != "fixture-token") throw new Exception("Missing bearer");
             if (path.EndsWith("/jindan_members/fixture-uid")) result = new { fields = new { isActive = new { booleanValue = MemberActive }, person_id = S("fixture-id") } };
-            else if (path.EndsWith("/jindan_board_posts")) result = new { documents = new[] { Post("post-1", false), Post("removed", true) } };
-            else if (path.EndsWith("/jindan_board_comments")) result = new { documents = new[] { new { fields = new { id = S("c1"), postId = S("post-1"), author = S("Commenter"), content = S("comment"), createdAt = S("2026-11-09") } } } };
+            else if(path.EndsWith("documents:runQuery")){
+                using var query=JsonDocument.Parse(await request.Content!.ReadAsByteArrayAsync(ct));
+                var collection=query.RootElement.GetProperty("structuredQuery").GetProperty("from")[0].GetProperty("collectionId").GetString();
+                result=collection=="jindan_board_posts"?new[]{new{document=Post("post-1",false)},new{document=Post("removed",true)}}:
+                    new[]{new{document=new{fields=new{id=S("c1"),postId=S("post-1"),author=S("Commenter"),content=S("comment"),createdAt=S("2026-11-09")}}}};
+            }
             else if (path.EndsWith("/fixture-root")) result = new { id = "fixture-root", name = "Root", mimeType = "application/vnd.google-apps.folder", trashed = false };
             else if (path.EndsWith("/file-1")) return new(HttpStatusCode.OK) { Content = new StringContent("fixture-file") };
             else if (path == "/drive/v3/files") { var page2 = request.RequestUri.Query.Contains("pageToken="); result = page2 ? new { files = new[] { new { id = Cycle ? "other" : "folder-1", name = "Folder", mimeType = "application/vnd.google-apps.folder" } }, nextPageToken = Cycle ? "page2" : "" } : (object)new { files = new[] { new { id = "file-1", name = "file.txt", mimeType = "text/plain", size = "12" }, new { id = "hidden", name = ".system", mimeType = "application/vnd.google-apps.folder", size = "0" } }, nextPageToken = "page2" }; }

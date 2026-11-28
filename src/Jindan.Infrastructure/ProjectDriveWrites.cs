@@ -157,7 +157,7 @@ public sealed partial class CloudReadService71 : IProjectDriveWrites
             using(lease.stop)await UploadSession(lease.folder,name,source,progress,lease.bearer,lease.stop.Token);
         });
 
-    async Task<DriveFileState?> UploadSession(string folder,string name,Stream source,IProgress<long>? progress,string bearer,CancellationToken ct,string? updateId=null,string? etag=null)
+    async Task<DriveFileState?> UploadSession(string folder,string name,Stream source,IProgress<long>? progress,string bearer,CancellationToken ct,string? updateId=null,string? etag=null,Action<string>? created=null)
     {
         var start="https://www.googleapis.com/upload/drive/v3/files"+(updateId==null?"":"/"+updateId)+"?uploadType=resumable&supportsAllDrives=true"+(updateId==null?"":"&fields="+StateFields);
         long length=source.Length;
@@ -202,7 +202,10 @@ public sealed partial class CloudReadService71 : IProjectDriveWrites
                 if(await Retry(response,failures,ct)) { failures++; probe=true; continue; }
                 if(response.IsSuccessStatusCode){
                     Require(probe || offset+count==length,"DRIVE_UPLOAD_FAILED");progress?.Report(length);
-                    if(updateId==null)return null;
+                    if(updateId==null){
+                        if(created!=null){using var reply=JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));var id=Text(reply.RootElement,"id");DriveBoundary.Id(id);created(id);}
+                        return null;
+                    }
                     using var json=JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));
                     return FileState(json.RootElement);
                 }

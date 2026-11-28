@@ -1,0 +1,39 @@
+<!doctype html><html lang="ko"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-boardEditor'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<style>*{box-sizing:border-box}body{margin:0;font:15px 'Malgun Gothic',sans-serif;color:#182b3b;background:white}nav{position:sticky;top:0;background:#f6f8fa;padding:5px;display:flex;gap:4px;flex-wrap:wrap}button,select,input{font:inherit}button{border:1px solid #c6d3df;background:white;border-radius:4px;cursor:pointer}article{padding:12px;min-height:115px;outline:0;overflow-wrap:anywhere}blockquote{border-left:3px solid #839db4;margin-left:4px;padding-left:12px}a{color:#1c5f98}</style>
+<nav hidden></nav><article></article>
+<script nonce="boardEditor">
+const article=document.querySelector('article'),bar=document.querySelector('nav');
+const allowed=new Set('P DIV SPAN B STRONG I EM U S STRIKE BR UL OL LI BLOCKQUOTE HR A FONT H1 H2 H3 H4'.split(' '));
+function clean(html){
+ const template=document.createElement('template');template.innerHTML=html;
+ const safe=document.createElement('div');
+ function copy(nodes,parent){for(const n of nodes){
+  if(n.nodeType===3){parent.append(n.textContent);continue}
+  if(n.nodeType!==1||['SCRIPT','STYLE','IFRAME','OBJECT','TEMPLATE'].includes(n.tagName))continue;
+  if(!allowed.has(n.tagName)){copy(n.childNodes,parent);continue}
+  const e=document.createElement(n.localName);parent.append(e);
+  for(const k of ['color','backgroundColor','textAlign','fontWeight','fontStyle','fontSize','textDecorationLine']){
+   if(n.style[k])e.style[k]=n.style[k];
+  }
+  if(n.hasAttribute('align')&&/^(left|right|center|justify)$/i.test(n.getAttribute('align')))e.style.textAlign=n.getAttribute('align');
+  if(n.tagName==='FONT'){if(n.color)e.style.color=n.color;if(/^[1-7]$/.test(n.size))e.setAttribute('size',n.size);}
+  if(n.tagName==='A'&&/^https?:\/\//i.test(n.getAttribute('href')||''))e.setAttribute('href',n.getAttribute('href'));
+  copy(n.childNodes,e);
+ }}copy(template.content.childNodes,safe);return safe.innerHTML;
+}
+function send(){chrome.webview.postMessage({html:clean(article.innerHTML),text:article.innerText});}
+function format(cmd,arg){article.focus();document.execCommand(cmd,false,arg);send();}
+let lastRange;document.addEventListener('selectionchange',()=>{const s=getSelection();if(s.rangeCount&&article.contains(s.anchorNode))lastRange=s.getRangeAt(0).cloneRange();});
+function restore(){article.focus();if(lastRange){const s=getSelection();s.removeAllRanges();s.addRange(lastRange);}}
+for(const [label,cmd,arg] of [['굵게','bold'],['기울임','italic'],['밑줄','underline'],['취소선','strikeThrough'],['왼쪽','justifyLeft'],['가운데','justifyCenter'],['오른쪽','justifyRight'],['양쪽','justifyFull'],['목록','insertUnorderedList'],['인용','formatBlock','blockquote'],['가로선','insertHorizontalRule']]){
+ const b=document.createElement('button');b.textContent=label;b.onmousedown=e=>e.preventDefault();b.onclick=()=>format(cmd,arg);bar.append(b);
+}
+const size=document.createElement('select');size.title='글자 크기';for(let i=1;i<=7;i++)size.add(new Option('크기 '+i,i));size.value=3;size.onchange=()=>{restore();format('fontSize',size.value);};bar.append(size);
+for(const [label,cmd] of [['글자색','foreColor'],['강조색','hiliteColor']]){const l=document.createElement('label');l.textContent=label;const c=document.createElement('input');c.type='color';c.onchange=()=>{restore();format(cmd,c.value);};l.append(c);bar.append(l);}
+const url=document.createElement('input');url.placeholder='링크 주소';url.size=13;const link=document.createElement('button');link.textContent='링크';link.onclick=()=>{if(/^https?:\/\//i.test(url.value)){restore();format('createLink',url.value);url.value='';}};bar.append(url,link);
+window.openPost=(html,edit)=>{bar.style.display=edit?'flex':'none';article.contentEditable=edit;article.innerHTML=clean(html);};
+article.addEventListener('input',send);article.addEventListener('drop',e=>e.preventDefault());
+article.addEventListener('paste',e=>{e.preventDefault();format('insertText',e.clipboardData.getData('text/plain'));});
+document.addEventListener('click',e=>{const link=e.target.closest('a[href]');if(link){e.preventDefault();if(e.isTrusted&&!article.isContentEditable)chrome.webview.postMessage({openLink:link.href});}});
+</script></html>
