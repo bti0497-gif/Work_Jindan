@@ -4,6 +4,7 @@ namespace Jindan.Contracts;
 
 public interface IProjectWorkspace : IDisposable
 {
+    IWorkManagement Management => throw new NotSupportedException();
     WorkRecord Project { get; }
     bool HasDriveRoot { get; }
     bool DriveConnected { get; }

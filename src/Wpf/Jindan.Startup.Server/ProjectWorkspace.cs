@@ -6,7 +6,7 @@ using Jindan.Infrastructure.Cloud;
 using Jindan.Infrastructure.Drive;
 namespace Jindan.Startup.Server;
 
-internal sealed class ProjectWorkspace(ProjectChoice choice, ProjectFile77 manifest, CloudReadService71 server, string user, string display, DriveGrantVault vault, Func<bool> authorized) : IProjectWorkspace, IProjectDriveWrites, IProjectDriveEditing, IProjectTrash, IDriveListingProvider
+internal sealed partial class ProjectWorkspace(ProjectChoice choice, ProjectFile77 manifest, CloudReadService71 server, string user, string display, DriveGrantVault vault, Func<bool> authorized) : IProjectWorkspace, IProjectDriveWrites, IProjectDriveEditing, IProjectTrash, IWorkManagement, IDriveListingProvider
 {
     // Each selected project has a separate root, token and reachable-file set.
     private readonly CloudReadService71 drive = new(){GrantVault=vault};

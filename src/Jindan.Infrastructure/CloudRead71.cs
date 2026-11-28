@@ -89,7 +89,7 @@ public sealed partial class CloudReadService71 : ICloudReadService
         if (token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         if (body is not null) request.Content = form ? new FormUrlEncodedContent((Dictionary<string, string>)body) : new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-        Require(response.IsSuccessStatusCode, response.StatusCode switch { HttpStatusCode.Unauthorized => "CLOUD_SIGN_IN_REQUIRED", HttpStatusCode.Forbidden => "CLOUD_ACCESS_DENIED", HttpStatusCode.TooManyRequests => "CLOUD_RETRY_LATER", _ => "CLOUD_REQUEST_REJECTED" });
+        Require(response.IsSuccessStatusCode, response.StatusCode switch { HttpStatusCode.Unauthorized => "CLOUD_SIGN_IN_REQUIRED", HttpStatusCode.Forbidden => "CLOUD_ACCESS_DENIED", HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable or HttpStatusCode.BadGateway or HttpStatusCode.GatewayTimeout or HttpStatusCode.InternalServerError => "CLOUD_RETRY_LATER", _ => "CLOUD_REQUEST_REJECTED" });
         using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false); using var memory = new MemoryStream();
         await CopyBounded(stream, memory, 8 * 1024 * 1024, ct).ConfigureAwait(false);
         using var json = JsonDocument.Parse(memory.ToArray()); return json.RootElement.Clone();
@@ -126,12 +126,12 @@ public sealed partial class CloudReadService71 : ICloudReadService
         { boardToken = ""; member75 = null; throw new CloudConnectionException("FIREBASE_MEMBER_DISABLED"); }
         member75 = ReadMember75(fields, boardUid, member75.PersonId);
     }
-    async Task<List<JsonElement>> Documents(string collection, CancellationToken ct)
+    async Task<List<JsonElement>> Documents(string collection, CancellationToken ct, bool entireWorkList = false)
     {
         var all = new List<JsonElement>(); var pages = new HashSet<string>(); var next = "";
         do { var page = await JsonAsync(Firestore(boardProject) + "/" + collection + "?pageSize=200" + (next.Length > 0 ? "&pageToken=" + Uri.EscapeDataString(next) : ""), boardToken, null, ct);
             if (page.TryGetProperty("documents", out var rows)) all.AddRange(rows.EnumerateArray().Select(x => x.Clone()));
-            Require(all.Count <= 2000 && pages.Count < 30, "CLOUD_LIST_LIMIT"); next = Text(page, "nextPageToken"); Require(next.Length == 0 || pages.Add(next), "CLOUD_PAGE_INVALID");
+            if (!entireWorkList) Require(all.Count <= 2000 && pages.Count < 30, "CLOUD_LIST_LIMIT"); next = Text(page, "nextPageToken"); Require(next.Length == 0 || pages.Add(next), "CLOUD_PAGE_INVALID");
         } while (next.Length > 0); return all;
     }
     public Task<IReadOnlyList<CloudPost>> ListBoardAsync(string menu, CancellationToken ct) => Run<IReadOnlyList<CloudPost>>("board.list", async token =>
