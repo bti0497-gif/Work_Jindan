@@ -115,7 +115,7 @@ public sealed partial class ProjectExplorer : W.Grid, IDisposable
         return style;
     }
     void Filter(){
-        var filtered=rows.Where(r=>r.Name.Contains(search.Text,StringComparison.CurrentCultureIgnoreCase));
+        var filtered=rows.Where(r=>ProjectSearchFilter.Contains(r.Name,search.Text));
         if(sort.Length>0){
             Func<DriveEntry,IComparable?> key=sort switch {"Type"=>e=>ExplorerAppearance.Description(e).Type,"Size"=>e=>e.Size,"ModifiedTime"=>e=>e.ModifiedTime,_=>e=>e.Name};
             filtered=descending?filtered.OrderByDescending(key):filtered.OrderBy(key);

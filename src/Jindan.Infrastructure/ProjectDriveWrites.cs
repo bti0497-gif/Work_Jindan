@@ -32,7 +32,7 @@ public sealed partial class CloudReadService71 : IProjectDriveWrites
     }
 
     // Re-read the complete parent chain before mutation: a previously listed folder can have moved.
-    async Task<(string Parent, bool Folder)> CheckTarget(string id, bool destination, CancellationToken ct, string? moving = null,bool requireListed=true,bool allowTrashedParents=false)
+    async Task<(string Parent, bool Folder)> CheckTarget(string id, bool destination, CancellationToken ct, string? moving = null,bool requireListed=true,bool allowTrashedParents=false,bool reading=false)
     {
         DriveBoundary.Id(id);
         Require(!requireListed || known.ContainsKey(id), "DRIVE_FOLDER_SCOPE");
@@ -47,7 +47,7 @@ public sealed partial class CloudReadService71 : IProjectDriveWrites
             var item = await JsonAsync(FilesUrl + "/" + current + "?supportsAllDrives=true&fields=id,name,parents,mimeType,trashed", driveToken,null,ct);
             Require(Text(item,"id") == current && (!item.GetProperty("trashed").GetBoolean() || allowTrashedParents && current!=driveRoot), "DRIVE_FOLDER_SCOPE");
             bool isFolder = Text(item,"mimeType") == DriveEntry.FolderMime;
-            Require(!isFolder || current == driveRoot || !DriveBoundary.ProtectedFolder(Text(item,"name")), "DRIVE_PROTECTED");
+            Require(reading || !isFolder || current == driveRoot || !DriveBoundary.ProtectedFolder(Text(item,"name")), "DRIVE_PROTECTED");
             if (current == id) { folder = isFolder; Require(!destination || isFolder,"DRIVE_FOLDER_SCOPE"); }
             else Require(isFolder,"DRIVE_FOLDER_SCOPE");
             if (current == driveRoot) return (parent,folder);

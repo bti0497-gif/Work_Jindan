@@ -39,6 +39,9 @@ public sealed partial class ProjectExplorer
         var hint=new W.TextBlock{Text="프로젝트 파일 검색",Margin=new(28,0,0,0),VerticalAlignment=SW.VerticalAlignment.Center,IsHitTestVisible=false};
         search.TextChanged+=(_,_)=>hint.Visibility=search.Text.Length==0?SW.Visibility.Visible:SW.Visibility.Collapsed;
         find.Children.Add(hint);W.DockPanel.SetDock(find,W.Dock.Right);nav.Children.Add(find);
+        var scope=new W.ComboBox{ItemsSource=new[]{"현재 폴더","프로젝트 전체"},SelectedIndex=0,VerticalContentAlignment=SW.VerticalAlignment.Center,ToolTip="검색 범위"};
+        W.DockPanel.SetDock(scope,W.Dock.Right);nav.Children.Add(scope);
+        scope.SelectionChanged+=async(_,_)=>{if(scope.SelectedIndex!=1)return;await Safe(ShowProjectSearch);scope.SelectedIndex=0;};
         var path=new W.Grid();path.Children.Add(new W.ScrollViewer{Content=crumbs,HorizontalScrollBarVisibility=W.ScrollBarVisibility.Hidden,VerticalScrollBarVisibility=W.ScrollBarVisibility.Disabled});path.Children.Add(address);
         pathFrame.Child=path;nav.Children.Add(pathFrame);Add(nav,0,0,5);
         pathFrame.MouseLeftButtonUp+=(_,e)=>{if(Ancestor<W.Button>(e.OriginalSource)==null && address.Visibility!=SW.Visibility.Visible){address.Text=string.Join("\\",PathNodes().Select(n=>n.Header));address.Visibility=SW.Visibility.Visible;address.Focus();address.SelectAll();}};

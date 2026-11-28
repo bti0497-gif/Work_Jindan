@@ -158,8 +158,8 @@ public sealed partial class CloudReadService71 : ICloudReadService
         Require(clientId.EndsWith(".apps.googleusercontent.com", StringComparison.Ordinal) && clientId.Length <= 256 && clientSecret.Length <= 512, "GOOGLE_DESKTOP_CLIENT_REQUIRED");
         var saved=GrantVault?.Read(clientId);
         var renewed=saved==null?null:await RefreshGrant(clientId,clientSecret,saved.Refresh,token);
-        var access = renewed ?? await AuthorizeGoogle(clientId, clientSecret, token); var bearer = Text(access, "access_token"); Require(bearer.Length > 0, "CLOUD_TOKEN_INVALID");
         if(!interactive && renewed==null)return false;
+        var access = renewed ?? await AuthorizeGoogle(clientId, clientSecret, token); var bearer = Text(access, "access_token"); Require(bearer.Length > 0, "CLOUD_TOKEN_INVALID");
         var root = await JsonAsync("https://www.googleapis.com/drive/v3/files/" + Uri.EscapeDataString(rootId) + "?supportsAllDrives=true&fields=id,name,mimeType,trashed", bearer, null, token);
         Require(Text(root, "id") == rootId && Text(root, "mimeType") == DriveEntry.FolderMime && !root.GetProperty("trashed").GetBoolean(), "DRIVE_ROOT_INVALID");
         token.ThrowIfCancellationRequested(); writeGranted = Text(access,"scope").Split(' ').Contains(WriteScope) || renewed.HasValue && Text(access,"scope")=="" && saved!.Writable; RememberGrant(access,clientId,writeGranted,renewed.HasValue?saved!.Refresh:""); driveRoot = rootId; driveExpiry = Expiry(access); driveToken = bearer; driveClient = clientId; driveSecret = clientSecret; known[rootId] = new(rootId, Text(root, "name"), DriveEntry.FolderMime); return true;
@@ -184,19 +184,33 @@ public sealed partial class CloudReadService71 : ICloudReadService
         }
     }
     public Task<IReadOnlyList<DriveEntry>> ListDriveAsync(string? folderId, CancellationToken ct) => Run("drive.list", token => ListDriveCore(folderId, token), ct);
-    async Task<IReadOnlyList<DriveEntry>> ListDriveCore(string? folderId, CancellationToken token)
+    public Task<IReadOnlyList<DriveEntry>> SearchFolderListingAsync(string folder,string term,CancellationToken ct)=>
+        Run("drive.list",async token=>{await CheckTarget(folder,true,token,requireListed:false,reading:true);return await ListDriveCore(folder,token,term);},ct);
+    async Task<IReadOnlyList<DriveEntry>> ListDriveCore(string? folderId, CancellationToken token,string? term=null)
     {
         Require(Status.DriveConnected, "GOOGLE_SIGN_IN_REQUIRED"); folderId ??= driveRoot;
-        Require(known.TryGetValue(folderId, out var parent) && parent.IsFolder, "DRIVE_FOLDER_SCOPE"); DriveBoundary.Id(folderId);
+        Require(term!=null || known.TryGetValue(folderId, out var parent) && parent.IsFolder, "DRIVE_FOLDER_SCOPE"); DriveBoundary.Id(folderId);
         var entries = new List<DriveEntry>(); var pages = new HashSet<string>(); var next = "";
-        do { var query = new Dictionary<string, string> { ["q"] = $"'{folderId}' in parents and trashed=false", ["fields"] = "nextPageToken,incompleteSearch,files(id,name,mimeType,size,modifiedTime,lastModifyingUser(displayName))", ["pageSize"] = "1000", ["supportsAllDrives"] = "true", ["includeItemsFromAllDrives"] = "true" }; if (next.Length > 0) query["pageToken"] = next;
-            var data = await JsonAsync("https://www.googleapis.com/drive/v3/files?" + Query(query), driveToken, null, token);
-            Require(!data.TryGetProperty("incompleteSearch", out var incomplete) || !incomplete.GetBoolean(), "DRIVE_INCOMPLETE_SEARCH");
-            foreach (var file in data.GetProperty("files").EnumerateArray()) entries.Add(new(Text(file, "id"), Text(file, "name"), Text(file, "mimeType"), long.TryParse(Text(file, "size"), out var length) ? length : 0, DateTimeOffset.TryParse(Text(file, "modifiedTime"), out var time) ? time : null)
-                { ModifiedBy = file.TryGetProperty("lastModifyingUser", out var editor) && editor.ValueKind == JsonValueKind.Object ? Text(editor, "displayName") : null });
-            Require(entries.Count <= 10000 && pages.Count < 30, "CLOUD_LIST_LIMIT"); next = Text(data, "nextPageToken"); Require(next.Length == 0 || pages.Add(next), "CLOUD_PAGE_INVALID");
-        } while (next.Length > 0);
-        DriveBoundary.Entries(entries); children[folderId] = entries.Where(DriveBoundary.Visible).Select(e => e.Id).ToHashSet(StringComparer.Ordinal);
+        // Drive name contains matches prefixes. Fetch the disjoint remainder too for
+        // substring/whitespace matches and to keep a complete reusable folder cache.
+        string escaped=(term??"").Replace("\\","\\\\").Replace("'","\\'");
+        string[] parts=string.IsNullOrWhiteSpace(term)?[""]:[$" and name contains '{escaped}'",$" and not name contains '{escaped}'"];
+        foreach(var part in parts){
+            pages.Clear();
+            do { var query = new Dictionary<string, string> { ["q"] = $"'{folderId}' in parents and trashed=false"+part, ["fields"] = "nextPageToken,incompleteSearch,files(id,name,mimeType,size,modifiedTime,parents,lastModifyingUser(displayName))", ["pageSize"] = "1000", ["supportsAllDrives"] = "true", ["includeItemsFromAllDrives"] = "true" }; if (next.Length > 0) query["pageToken"] = next;
+                var data = await JsonAsync("https://www.googleapis.com/drive/v3/files?" + Query(query), driveToken, null, token);
+                Require(!data.TryGetProperty("incompleteSearch", out var incomplete) || !incomplete.GetBoolean(), "DRIVE_INCOMPLETE_SEARCH");
+                foreach (var file in data.GetProperty("files").EnumerateArray()){
+                    if(term!=null && (!file.TryGetProperty("parents",out var parents)||!parents.EnumerateArray().Any(p=>p.GetString()==folderId)))continue;
+                    entries.Add(new(Text(file, "id"), Text(file, "name"), Text(file, "mimeType"), long.TryParse(Text(file, "size"), out var length) ? length : 0, DateTimeOffset.TryParse(Text(file, "modifiedTime"), out var time) ? time : null)
+                    { ModifiedBy = file.TryGetProperty("lastModifyingUser", out var editor) && editor.ValueKind == JsonValueKind.Object ? Text(editor, "displayName") : null });}
+                Require(entries.Count <= 10000 && pages.Count < 30, "CLOUD_LIST_LIMIT"); next = Text(data, "nextPageToken"); Require(next.Length == 0 || pages.Add(next), "CLOUD_PAGE_INVALID");
+            } while (next.Length > 0);
+        }
+        if(parts.Length>1)entries=entries.DistinctBy(e=>e.Id).ToList();
+        DriveBoundary.Entries(entries);
+        if(term!=null)return entries.Where(DriveBoundary.Visible).ToArray();
+        children[folderId] = entries.Where(DriveBoundary.Visible).Select(e => e.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var entry in entries.Where(DriveBoundary.Visible)) known[entry.Id] = entry;
         var reachable = new HashSet<string>(StringComparer.Ordinal) { driveRoot }; var queue = new Queue<string>(); queue.Enqueue(driveRoot);
         while (queue.TryDequeue(out var current)) if (children.TryGetValue(current, out var descendants)) foreach (var id in descendants) if (reachable.Add(id)) queue.Enqueue(id);

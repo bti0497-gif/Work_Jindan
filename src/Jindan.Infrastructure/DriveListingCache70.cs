@@ -81,7 +81,8 @@ public sealed class DriveListingCache : IDriveListingCache
     }
     public IReadOnlyList<DriveCachedFolder> ReadSnapshot() { lock (gate) { ObjectDisposedException.ThrowIf(disposed, this); return folders.Values.Select(f => f with { Entries = f.Entries.ToArray() }).OrderBy(f => f.FolderId, StringComparer.Ordinal).ToArray(); } }
     public void Invalidate(string folderId) { lock (gate) { ObjectDisposedException.ThrowIf(disposed, this); DriveBoundary.Id(folderId); DriveBoundary.Require(Reachable().Contains(folderId), "DRIVE_FOLDER_SCOPE"); revisions[folderId] = revisions.GetValueOrDefault(folderId) + 1; if (folders.TryGetValue(folderId, out var f)) folders[folderId] = f with { UpdatedAt = DateTimeOffset.MinValue }; Persist(); } }
-    public Task<DriveCachedFolder> RefreshAsync(string folderId, bool force = false, CancellationToken ct = default)
+    public Task<DriveCachedFolder> RefreshAsync(string folderId, bool force = false, CancellationToken ct = default)=>RefreshAsync(folderId,force,ct,provider.ListAsync);
+    public Task<DriveCachedFolder> RefreshAsync(string folderId,bool force,CancellationToken ct,Func<DriveScope,string,CancellationToken,Task<DriveListing>> list)
     {
         lock (gate)
         {
@@ -89,16 +90,16 @@ public sealed class DriveListingCache : IDriveListingCache
             if (pending.TryGetValue(folderId, out var existing)) return ct.CanBeCanceled ? existing.WaitAsync(ct) : existing;
             if (!force && folders.TryGetValue(folderId, out var cached) && clock() - cached.UpdatedAt < TimeSpan.FromMinutes(2)) return Task.FromResult(cached with { Entries = cached.Entries.ToArray() });
             var completion = new TaskCompletionSource<DriveCachedFolder>(TaskCreationOptions.RunContinuationsAsynchronously); pending.Add(folderId, completion.Task);
-            _ = FetchAsync(folderId, revisions.GetValueOrDefault(folderId), completion, ct); return completion.Task;
+            _ = FetchAsync(folderId, revisions.GetValueOrDefault(folderId), completion, ct,list); return completion.Task;
         }
     }
-    async Task FetchAsync(string folderId, long revision, TaskCompletionSource<DriveCachedFolder> completion, CancellationToken ct)
+    async Task FetchAsync(string folderId, long revision, TaskCompletionSource<DriveCachedFolder> completion, CancellationToken ct,Func<DriveScope,string,CancellationToken,Task<DriveListing>> list)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.Token);
         try
         {
             // Yield ensures pending is published before a synchronous fixture completes.
-            await Task.Yield(); var result = await provider.ListAsync(Scope, folderId, linked.Token).WaitAsync(linked.Token).ConfigureAwait(false); linked.Token.ThrowIfCancellationRequested();
+            await Task.Yield(); var result = await list(Scope, folderId, linked.Token).WaitAsync(linked.Token).ConfigureAwait(false); linked.Token.ThrowIfCancellationRequested();
             DriveBoundary.Require(result.Scope == Scope && result.FolderId == folderId, "DRIVE_SCOPE_MISMATCH"); DriveBoundary.Entries(result.Entries);
             DriveCachedFolder updated;
             lock (gate)

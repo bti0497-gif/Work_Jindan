@@ -99,6 +99,14 @@ internal sealed class ProjectWorkspace(ProjectChoice choice, ProjectFile77 manif
         primed[id]=0;
         return result.Entries;
     }
+    public async Task<IReadOnlyList<DriveEntry>> SearchFolderAsync(string? folder,string query,CancellationToken ct){
+        RequireSession();
+        var current=cache??throw new CloudConnectionException("GOOGLE_SIGN_IN_REQUIRED");
+        var id=folder??current.Scope.RootId;
+        var result=await current.RefreshAsync(id,false,ct,async(scope,parent,token)=>
+            new DriveListing(scope,parent,await drive.SearchFolderListingAsync(parent,query,token)));
+        return result.Entries;
+    }
     public Task<IReadOnlyList<DriveEntry>> FilesAsync(string? folder,CancellationToken ct) => List(folder,false,ct);
     public Task<IReadOnlyList<DriveEntry>> RefreshFilesAsync(string? folder,CancellationToken ct) => List(folder,true,ct);
     async Task Change(Func<Task> operation, string? item,string? destination)

@@ -12,6 +12,7 @@ public interface IProjectWorkspace : IDisposable
     Task<bool> ConnectConfiguredAsync(bool interactive,CancellationToken ct)=>Task.FromResult(false);
     Task ConnectAsync(string clientId, string clientSecret, CancellationToken ct);
     Task<IReadOnlyList<DriveEntry>> FilesAsync(string? folder, CancellationToken ct);
+    Task<IReadOnlyList<DriveEntry>> SearchFolderAsync(string? folder,string query,CancellationToken ct)=>FilesAsync(folder,ct);
     string? WorkCacheDirectory => null;
     Task DownloadSourceAsync(string id,Stream target,long remaining,CancellationToken ct) => throw new NotSupportedException();
     IProjectTrash Trash => throw new NotSupportedException();
