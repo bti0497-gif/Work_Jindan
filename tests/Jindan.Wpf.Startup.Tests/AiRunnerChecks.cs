@@ -26,6 +26,20 @@ internal static class AiRunnerChecks
         try{await new CodexEvents().Take("{\"type\":",Stage);check(false,"truncated JSONL");}
         catch(System.Text.Json.JsonException){check(true,"truncated CLI JSON rejected");}
         check(!CodexRunner.IsSupported("codex-cli fixture-unknown"),"unknown version blocked");
+        var prefix = Directory.CreateTempSubdirectory("cli-install-fixture-");
+        try
+        {
+            var arm = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture == System.Runtime.InteropServices.Architecture.Arm64;
+            var npmNative = Path.Combine(prefix.FullName, "node_modules", "@openai", "codex", "node_modules", "@openai",
+                arm ? "codex-win32-arm64" : "codex-win32-x64", "vendor",
+                arm ? "aarch64-pc-windows-msvc" : "x86_64-pc-windows-msvc", "codex", "codex.exe");
+            File.WriteAllText(Path.Combine(prefix.FullName, "codex.cmd"), "");
+            check(CodexReportEditAgent.FindNativeCli(prefix.FullName) == null, "CLI shim alone is unavailable");
+            Directory.CreateDirectory(Path.GetDirectoryName(npmNative)!);
+            File.WriteAllBytes(npmNative, []);
+            check(CodexReportEditAgent.FindNativeCli(prefix.FullName) == npmNative, "runtime recheck discovers native CLI after npm installation");
+        }
+        finally { prefix.Delete(true); }
         var path=Path.Combine(Path.GetTempPath(),"ai-tree-"+Guid.NewGuid().ToString("N"));
         var shell=Path.Combine(Environment.SystemDirectory,"WindowsPowerShell","v1.0","powershell.exe");
         var job=new ProcessStartInfo(shell){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,

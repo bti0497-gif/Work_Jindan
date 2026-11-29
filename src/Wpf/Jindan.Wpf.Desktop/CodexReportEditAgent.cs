@@ -154,12 +154,37 @@ internal sealed class CodexReportEditAgent(string memberId) : IReportSubscriptio
         foreach (var path in roots.SelectMany(value=>Environment.ExpandEnvironmentVariables(value??"").Split(Path.PathSeparator,StringSplitOptions.RemoveEmptyEntries)).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var folder = path.Trim().Trim('"');
-            if (Path.IsPathFullyQualified(folder) && Path.Combine(folder, "codex.exe") is { } file && File.Exists(file)) return file;
+            if (Path.IsPathFullyQualified(folder) && FindNativeCli(folder) is { } file) return file;
         }
         var extensions = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".vscode", "extensions");
         if (!Directory.Exists(extensions)) return null;
         return Directory.EnumerateDirectories(extensions, "openai.chatgpt-*")
             .OrderDescending().Select(path => Path.Combine(path, "bin", "windows-x86_64", "codex.exe")).FirstOrDefault(File.Exists);
+    }
+
+    internal static string? FindNativeCli(string folder)
+    {
+        var native = Path.Combine(folder, "codex.exe");
+        if (File.Exists(native)) return native;
+        if (!File.Exists(Path.Combine(folder, "codex.cmd"))) return null;
+
+        // npm places its Windows shim in PATH and the actual executable under the package.
+        var arch = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture switch
+        {
+            System.Runtime.InteropServices.Architecture.X64 => (Package: "x64", Triple: "x86_64"),
+            System.Runtime.InteropServices.Architecture.Arm64 => (Package: "arm64", Triple: "aarch64"),
+            _ => default
+        };
+        if (arch.Package == null) return null;
+        var root = Path.Combine(folder, "node_modules", "@openai", "codex");
+        var vendor = Path.Combine("vendor", arch.Triple + "-pc-windows-msvc", "codex", "codex.exe");
+        var platform = "codex-win32-" + arch.Package;
+        return new[]
+        {
+            Path.Combine(root, "node_modules", "@openai", platform, vendor),
+            Path.Combine(folder, "node_modules", "@openai", platform, vendor),
+            Path.Combine(root, vendor)
+        }.FirstOrDefault(File.Exists);
     }
 
     internal void SetMemberEnvironment(ProcessStartInfo start)
