@@ -22,32 +22,19 @@ public partial class MainWindow
     private CancellationTokenSource? studioLaunch;
     private const string BasicMode = "구독을 연결하지 않으면 AI 에이전트는 사용할 수 없습니다. PDF 분석, 한글 재현, 수동 편집은 계속 사용할 수 있습니다.";
 
-    private async Task<bool> OfferAiLoginAsync(CodexReportEditAgent agent, CancellationToken ct)
-    {
-        var state = await agent.CheckConnectionAsync(ct);
-        ct.ThrowIfCancellationRequested();
-        if (state.Connected) return true;
-        if (MessageBox.Show(this, state.Message + "\n\n" + BasicMode + "\n\n지금 ChatGPT 계정을 연결하시겠습니까?",
-            "내 AI 구독", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return false;
-        state = await agent.LoginAsync(ct);
-        ct.ThrowIfCancellationRequested();
-        if (!state.Connected) MessageBox.Show(this, state.Message + "\n" + BasicMode, "내 AI 구독");
-        return state.Connected;
-    }
-
+    private CancellationTokenSource? subscriptionDialog;
     private async void ConnectAiSubscription(object sender, RoutedEventArgs e)
     {
-        if (studioLaunch != null || !server.IsAuthenticated || server.Member is not { } member) return;
+        if (subscriptionDialog != null || !server.IsAuthenticated || server.Member is not { } member) return;
         using var operation = new CancellationTokenSource();
-        studioLaunch = operation;
+        subscriptionDialog = operation;
         try
         {
-            if (await OfferAiLoginAsync(new CodexReportEditAgent(member.Id), operation.Token))
-                MessageBox.Show(this, "이 사용자의 ChatGPT 계정이 연결되어 있습니다.", "내 AI 구독");
+            await SubscriptionWindow.ConnectAsync(this,new CodexReportEditAgent(member.Id),operation.Token,showConnected:true);
         }
         catch (OperationCanceledException caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); }
         catch (Exception caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); MessageBox.Show(this, "구독 연결을 확인하지 못했습니다. " + BasicMode, "내 AI 구독"); }
-        finally { if (studioLaunch == operation) studioLaunch = null; }
+        finally { if (subscriptionDialog == operation) subscriptionDialog = null; }
     }
 
     private async void OpenReportStudio(object sender, RoutedEventArgs e)
@@ -79,14 +66,6 @@ public partial class MainWindow
             bool Authorized() => !launch.IsCancellationRequested && !context.ExitRequested && server.IsAuthenticated &&
                 server.Member?.Id == member.Id && context.SelectedProject?.Id == project.Id;
             var agent = new CodexReportEditAgent(member.Id);
-            bool connected;
-            try { connected = await OfferAiLoginAsync(agent, launch.Token); }
-            catch (Exception caughtFailure) when (!launch.IsCancellationRequested)
-            {
-                DiagnosticLog.Caught("host", caughtFailure);
-                connected = false;
-                MessageBox.Show(this, "AI 구독을 확인하지 못했습니다. " + BasicMode, "보고서 스튜디오");
-            }
             if (!Authorized()) return;
             var bridge=workspace==null?null:new ReportSourceBridge(data,workspace,Authorized);
             bridge?.Prepare();
@@ -98,10 +77,11 @@ public partial class MainWindow
             // The studio runs beside the main window; the host stays usable while it is open.
             context.Trace("studio.open", "success");
             using var aiLifetime = CancellationTokenSource.CreateLinkedTokenSource(launch.Token);
-            var agentService = ReportAiBridge.ServeAsync(owned.ProcessId, Authorized, connected ? agent : null, aiLifetime.Token);
+            var agentService = ReportAiBridge.ServeAsync(owned.ProcessId, Authorized, agent, aiLifetime.Token);
+            var aiV2 = StudioAiHost.ServeAsync(owned.ProcessId, Authorized, new CodexRunner(agent), aiLifetime.Token);
             var importService=bridge?.Serve(owned.ProcessId,token=>Jindan.Modules.Files.ReportDrivePicker.Pick(this,workspace!,token),aiLifetime.Token)??Task.CompletedTask;
             try { await owned.WaitForExitAsync(); }
-            finally { await aiLifetime.CancelAsync(); await Task.WhenAll(agentService,importService); }
+            finally { await aiLifetime.CancelAsync(); await Task.WhenAll(agentService,aiV2,importService); }
             var reason = launch.IsCancellationRequested || context.ExitRequested ? "hostRequested" : owned.ExitCode switch
             {
                 0 => "userClosedWindow", 22 => "hostRequested", 20 => "parentPipeClosed", 21 => "sessionCancelled", 2 => "unhandledException", _ => "processTerminated"
@@ -150,5 +130,5 @@ public partial class MainWindow
     }
     // Revocation is sent by the owning heartbeat. The launch continuation records
     // the child's exit code before it disposes the process handle.
-    private void CloseReportStudio() => studioLaunch?.Cancel();
+    private void CloseReportStudio() { subscriptionDialog?.Cancel(); studioLaunch?.Cancel(); }
 }
