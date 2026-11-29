@@ -16,6 +16,8 @@
     <ProjectReference Include="../Jindan.Startup.Server/Jindan.Startup.Server.csproj" />
     <ProjectReference Include="../Jindan.Wpf.Login/Jindan.Wpf.Login.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../Jindan.Wpf.Projects/Jindan.Wpf.Projects.csproj" ReferenceOutputAssembly="false" />
+    <EmbeddedResource Include="CodexPolicy.json" LogicalName="CodexPolicy.json" />
+    <Reference Include="ReportStudio.Contracts"><HintPath>$(StudioPackageRoot)/app/ReportStudio.Contracts.dll</HintPath><Private>true</Private></Reference>
     <Reference Include="ReportStudio.Launch"><HintPath>$(StudioPackageRoot)/app/ReportStudio.Launch.dll</HintPath><Private>true</Private></Reference>
     <EmbeddedResource Include="../../Jindan.Desktop/Assets/server-public.json" LogicalName="server-public.json" />
   </ItemGroup>
