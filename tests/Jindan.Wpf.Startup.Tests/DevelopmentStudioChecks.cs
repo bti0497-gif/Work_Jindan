@@ -1,5 +1,7 @@
 using System.IO;
 using System.Security.Cryptography;
+using System.Text.Json;
+using Jindan.Contracts;
 using Jindan.Fluent.Desktop;
 using ReportStudio.Contracts;
 using ReportStudio.Launch;
@@ -28,6 +30,13 @@ internal static class DevelopmentStudioChecks
 
     internal static async Task Run(Action<bool, string> check)
     {
+        using var timing = JsonDocument.Parse("""
+            {"schema":"jindan-diag/1","time":"2026-12-05T00:00:00Z","app":"studio","runId":"3d3c9118-9354-45d3-8444-519e5ff08438",
+             "seq":1,"module":"worker","appVersion":"1.0","moduleVersion":"1.0","event":"worker.run","phase":"info","elapsedMs":50,
+             "code":null,"error":null,"repeat":1,"flow":null,"ctx":{"operation":"restore","stage":"fit-figures",
+                "observations":8,"prepareMs":4,"sourceMs":5,"draftMs":20,"pixelMs":5,"witnessMs":5}}
+            """);
+        check(DiagnosticLog.IsTransferable(timing.RootElement), "the host accepts Studio's numeric phase timings in a diagnostic bundle");
         var local = StudioDevelopmentFiles.Read(null) ?? throw new InvalidOperationException("Build with a Studio Debug checkout.");
         check(File.Exists(local.Entry) && File.Exists(local.Node) && StudioDevelopmentFiles.Read("installed-fixture") == null &&
             Path.GetRelativePath(local.Root, local.SessionsDirectory) == Path.Combine("artifacts", "completion", "p3-host"),
