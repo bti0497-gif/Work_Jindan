@@ -33,14 +33,21 @@ internal static class DevelopmentStudioChecks
             Path.GetRelativePath(local.Root, local.SessionsDirectory) == Path.Combine("artifacts", "completion", "p3-host"),
             "Debug host binds the verified Studio build and keeps installed resolution separate");
         var runtime = Environment.ProcessPath!;
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var admission = new CancellationTokenSource(TimeSpan.FromSeconds(115));
         if (StudioDevelopmentCodex.Read(null) is { } cli)
         {
             var member = new CodexReportEditAgent("studio-development-fixture", cli);
-            check(await member.IsSupportedAsync(cli.Executable, limit.Token) && StudioDevelopmentCodex.Read("installed-fixture") == null &&
+            var calls = 0;
+            var cold = await cli.IsVerifiedAsync(ct => ++calls == 1
+                ? Task.FromException<bool>(new OperationCanceledException())
+                : member.CheckVersionAsync(cli.Executable,ct), admission.Token);
+            check(cold && calls == 2 && await cli.IsVerifiedAsync(_ => Task.FromResult(false),admission.Token),
+                "a timed out admission is retried once and subsequent admission reuses its exact binary verification");
+            check(await member.IsSupportedAsync(cli.Executable, admission.Token) && StudioDevelopmentCodex.Read("installed-fixture") == null &&
                 !CodexRunner.IsSupported(StudioDevelopmentCodex.Version),
                 "only the Debug opt-in admits the probed CLI binary and installed resolution stays separate");
         }
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var context = new StudioContext("synthetic", "project:studio-dev", "개발 연결 합성 시험", local.Root, local.Node,
             Path.GetFullPath(Path.Combine("artifacts", "studio-development-check", Guid.NewGuid().ToString("N"))));
         using var child = await StudioHost.StartAsync(runtime, typeof(DevelopmentStudioChecks).Assembly.Location, context, () => true, limit.Token);

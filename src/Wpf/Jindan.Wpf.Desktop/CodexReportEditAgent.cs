@@ -51,11 +51,17 @@ internal sealed class CodexReportEditAgent(string memberId, StudioDevelopmentCod
 
     internal async Task<bool> IsSupportedAsync(string executable,CancellationToken ct)
     {
+        if (development != null)
+            return executable == development.Executable &&
+                await development.IsVerifiedAsync(token => CheckVersionAsync(executable, token), ct).ConfigureAwait(false);
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(18));
-        if (development != null && (executable != development.Executable ||
-            !await development.IsVerifiedAsync(timeout.Token).ConfigureAwait(false))) return false;
-        var result=await RunAsync(executable,["--version"],Path.GetTempPath(),null,timeout.Token).ConfigureAwait(false);
+        return await CheckVersionAsync(executable,timeout.Token).ConfigureAwait(false);
+    }
+
+    internal async Task<bool> CheckVersionAsync(string executable,CancellationToken token)
+    {
+        var result = await RunAsync(executable, ["--version"], Path.GetTempPath(), null, token).ConfigureAwait(false);
         var version = result.Output.Trim();
         return result.Code == 0 && (development != null ? version == StudioDevelopmentCodex.Version : CodexRunner.IsSupported(version));
     }
