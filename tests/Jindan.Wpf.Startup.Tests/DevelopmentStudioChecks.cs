@@ -104,6 +104,8 @@ internal static class DevelopmentStudioChecks
     {
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         using var studio = await StudioClient.ConnectAsync(args);
+        if (studio.Context.ProjectName == StudioAiReplayChecks.Project)
+            return await StudioAiReplayChecks.RequestAsync(studio, limit.Token);
         switch (Path.GetFileName(studio.Context.DataRoot))
         {
             case "reopen-0": return 0;

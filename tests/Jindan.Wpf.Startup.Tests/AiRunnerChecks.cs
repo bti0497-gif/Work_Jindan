@@ -5,17 +5,30 @@ using ReportStudio.Contracts;
 
 internal static class AiRunnerChecks
 {
+    internal const string RetiredFlagNotice = "Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  session-flags: `multi_agent_v2` is ignored.";
+
     public static async Task Run(Action<bool,string> check)
     {
         Task Stage(string _) => Task.CompletedTask;
         var parser=new CodexEvents();
+        var notice=System.Text.Json.JsonSerializer.Serialize(new { type="item.completed", item=new { type="error", message=RetiredFlagNotice } });
+        await parser.Take("""{"type":"thread.started"}""",Stage);
+        await parser.Take(notice,Stage);
+        await parser.Take(notice,Stage);
         await parser.Take("""{"type":"turn.started"}""",Stage);
         await parser.Take("""{"type":"item.completed","item":{"type":"agent_message","text":"{\"decisions\":[],\"operations\":[],\"questions\":[]}"}}""",Stage);
         try{parser.Finish(0);check(false,"truncated turn");}catch(ReportAiException e){check(e.Code==AiError.InvalidMessage,"final item without completed turn rejected");}
         await parser.Take("""{"type":"turn.completed"}""",Stage);
         check(parser.Finish(0).Operations.Length==0,"schema-shaped response from complete CLI turn");
+        var unexpected=notice.Replace("multi_agent_v2","shell_tool",StringComparison.Ordinal);
+        try{await new CodexEvents().Take(unexpected,Stage);check(false,"unexpected startup notice");}
+        catch(ReportAiException ex){check(ex.Stage==AiRequestStage.CliStartup,"unknown startup errors remain blocked and retain their stage");}
+        var toolTurn=new CodexEvents();
+        await toolTurn.Take("""{"type":"turn.started"}""",Stage);
+        try{await toolTurn.Take("""{"type":"item.completed","item":{"type":"command_execution"}}""",Stage);check(false,"unexpected tool item");}
+        catch(ReportAiException ex){check(ex.Stage==AiRequestStage.CliToolItem,"tool output is rejected after startup");}
         foreach(var (raw,expected) in new[]{("usage_limit_reached",AiError.Quota),("429",AiError.RateLimited),
-            ("unauthorized",AiError.LoginRequired),("timeout",AiError.Timeout)}){
+            ("unauthorized",AiError.LoginRequired),("timeout",AiError.Timeout),("model is not supported",AiError.ModelUnavailable)}){
             try{await new CodexEvents().Take("{\"type\":\"error\",\"message\":\""+raw+"\"}",Stage);check(false,"error code");}
             catch(ReportAiException ex){check(ex.Code==expected,"normalized "+expected);}
         }

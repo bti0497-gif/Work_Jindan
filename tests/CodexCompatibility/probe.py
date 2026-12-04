@@ -95,6 +95,19 @@ def main():
             return 2
         tools, images, schema = observed[0]
         print(version, "tools =", tools, "images =", images, "format =", schema)
+        if options.development_exe:
+            started = False
+            for line in result.stdout.splitlines():
+                event = json.loads(line)
+                if event.get("type") == "turn.started":
+                    started = True
+                    break
+                if event.get("type") in ("error", "turn.failed") or event.get("item", {}).get("type") == "error":
+                    print("Unexpected diagnostic before turn.started")
+                    return 1
+            if not started:
+                print("No turn.started event")
+                return 1
         if options.expect_blocked:
             return 0 if (version == "codex-cli 0.171.0-alpha.13.2" and len(observed) == 1
                          and images == 2 and schema == "json_schema" and "functions.exec" in tools) else 1

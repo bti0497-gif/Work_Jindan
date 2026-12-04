@@ -24,8 +24,6 @@
   "--disable",
   "multi_agent",
   "--disable",
-  "multi_agent_v2",
-  "--disable",
   "skill_search",
   "--disable",
   "tool_suggest",

@@ -37,6 +37,18 @@ internal static class Program
                 Console.WriteLine($"PASS TOTAL {passed}; synthetic development connection");
                 return 0;
             }
+            if (args is ["--studio-ai-replay", var fixture])
+            {
+                StudioAiReplayChecks.RunAsync(fixture, Check).GetAwaiter().GetResult();
+                Console.WriteLine($"PASS TOTAL {passed}; local captured-request replay");
+                return 0;
+            }
+            if (args is ["--ai-runner"])
+            {
+                AiRunnerChecks.Run(Check).GetAwaiter().GetResult();
+                Console.WriteLine($"PASS TOTAL {passed}; synthetic Codex runner");
+                return 0;
+            }
             if(args is ["--community-screens"]){
                 var application=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
                 application.Resources=new ResourceDictionary{Source=new Uri("pack://application:,,,/Jindan.Wpf.Shared;component/CompactTheme.xaml")};

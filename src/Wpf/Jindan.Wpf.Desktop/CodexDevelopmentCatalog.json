@@ -1,8 +1,8 @@
 {
   "models": [
     {
-      "slug": "gpt-5.5",
-      "display_name": "GPT-5.5",
+      "slug": "gpt-6-luna",
+      "display_name": "GPT-6 Luna",
       "description": "Report evidence review",
       "default_reasoning_level": "medium",
       "supported_reasoning_levels": [{"effort":"medium","description":"Report evidence review"}],

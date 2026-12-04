@@ -39,11 +39,13 @@ python tests/CodexCompatibility/probe.py --development-exe $cli
 ./tools/dotnet.ps1 build Jindan.Wpf.slnx -c Debug '-p:StudioDevelopmentRoot=F:/jindan-report-studio' "-p:StudioDevelopmentNode=$node" "-p:StudioDevelopmentCodexExe=$cli"
 ```
 
-개발앱은 이 바이너리의 SHA-256과 버전을 다시 검증합니다. 기본 CLI 정책으로는 설치본 `0.173.0-alpha.4.1`과 안정판 `0.173.0`이 모두 실행 도구를 노출했습니다. 개발 옵션은 루프백 검증을 통과한 고정 모델 설정과 도구 정책을 사용합니다. 실제 발췌 시험은 본앱에서 로그인해 접근 가능한 프로젝트를 열고 **내 AI 구독**의 연결 상태를 확인한 다음 진행합니다.
+개발앱은 이 바이너리의 SHA-256과 버전을 다시 검증합니다. 기본 CLI 정책으로는 설치본 `0.173.0-alpha.4.1`과 안정판 `0.173.0`이 모두 실행 도구를 노출했습니다. 개발 옵션은 구독 모델 목록에서 이미지 입력을 지원하는 것으로 확인한 `gpt-6-luna`와 루프백으로 검증한 도구 제한을 사용합니다. 실제 발췌 시험은 본앱에서 로그인해 접근 가능한 프로젝트를 열고 **내 AI 구독**의 연결 상태를 확인한 다음 진행합니다.
 
 실행 중인 Debug 앱이 빌드 파일을 잠글 때는 스튜디오에 `dotnet build --artifacts-path <절대경로>`를 사용합니다. 본앱에는 기존 개발 인수와 함께 `StudioDevelopmentAppDirectory=<절대경로>/bin/ReportStudio.App/debug`와 별도 `OutDir`를 지정합니다. 본앱의 새 출력에서 `Jindan.Wpf.Desktop.dll`을 실행하면 지정한 스튜디오 Debug 빌드를 연결하며 두 연결 DLL의 SHA-256을 대조합니다.
 
-AI 연결에서는 CLI 검증과 구독 로그인 상태를 각각 확인합니다. 본앱·스튜디오 로그의 `ai.connect`에서 채널·협상·CLI·로그인 실패를 구분하고, `ai.request`에서 `harness.review`의 시작·성공·실패와 시간을 확인합니다. 보고서 발췌와 구독 자격 정보는 진단 로그에 기록하지 않습니다.
+AI 연결에서는 CLI 검증과 구독 로그인 상태를 각각 확인합니다. 본앱·스튜디오 로그의 `ai.connect`에서 채널·협상·CLI·로그인 실패를 구분하고, `ai.request`에서 `harness.review`의 시작·성공·실패와 시간을 확인합니다. 본앱의 실패 이벤트는 `ctx.stage`에 첨부 검증, CLI 시작, 모델 오류, 응답 검증 등 단계 이름을 남깁니다. 모델을 사용할 수 없으면 `AI_MODEL_UNAVAILABLE`을 기록합니다. 보고서 발췌와 구독 자격 정보는 진단 로그에 기록하지 않습니다.
+
+`--studio-ai-replay <로컬 시험 폴더>`는 폴더의 `fixture.json`과 PNG 두 장을 v2 파이프로 보내 입력 검증과 CLI 이벤트 처리를 재생합니다. `fixture.json`에는 `AiRequest` 형식의 `request`와 순서대로 된 PNG 파일 이름 배열 `imageFiles`가 필요합니다. 구독 호출 없이 로컬 응답을 사용합니다. 실물 시험 폴더는 Git에서 제외된 `artifacts/completion/p3-host/ai-data-replay`에 둡니다.
 
 ## 가져온 묶음으로 빌드
 
