@@ -51,10 +51,11 @@ internal sealed class CodexReportEditAgent(string memberId, StudioDevelopmentCod
 
     internal async Task<bool> IsSupportedAsync(string executable,CancellationToken ct)
     {
-        if (development != null && (executable != development.Executable || !development.IsVerified())) return false;
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(8));
-        var result=await RunAsync(executable,["--version"],Path.GetTempPath(),null,timeout.Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(18));
+        if (development != null && (executable != development.Executable ||
+            !await development.IsVerifiedAsync(timeout.Token).ConfigureAwait(false))) return false;
+        var result=await RunAsync(executable,["--version"],Path.GetTempPath(),null,timeout.Token).ConfigureAwait(false);
         var version = result.Output.Trim();
         return result.Code == 0 && (development != null ? version == StudioDevelopmentCodex.Version : CodexRunner.IsSupported(version));
     }
@@ -67,12 +68,15 @@ internal sealed class CodexReportEditAgent(string memberId, StudioDevelopmentCod
     {
         if (SelectedExecutable is not { } executable) return new(false, "CLI 없음 · 공식 설치 안내를 확인하세요.",AiStatus.MissingCli);
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(12));
+        var stage = "cli.verify";
         try
         {
-            if(!await IsSupportedAsync(executable,ct))return new(false,"CLI 지원 확인 안 됨 · 검증된 버전이 필요합니다.",AiStatus.UnsupportedVersion);
+            if (!await IsSupportedAsync(executable, ct).ConfigureAwait(false))
+                return new(false, "호스트 Codex CLI의 버전 또는 파일 검증에 실패했습니다.", AiStatus.UnsupportedVersion);
             if(!Directory.Exists(profile))return new(false,"로그인 필요 · 내 ChatGPT 계정을 연결하세요.");
+            stage = "cli.loginStatus";
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(18));
             var result = await RunAsync(executable, ["-c", "forced_login_method=\"chatgpt\"", "login", "status"],
                 Path.GetTempPath(), null, timeout.Token).ConfigureAwait(false);
             return result.Code == 0 && (result.Output + "\n" + result.Diagnostics)
@@ -82,13 +86,13 @@ internal sealed class CodexReportEditAgent(string memberId, StudioDevelopmentCod
         }
         catch (OperationCanceledException caughtFailure) when (!ct.IsCancellationRequested)
         {
-            DiagnosticLog.Caught("host", caughtFailure);
-            return new(false, "연결 확인 시간이 초과되었습니다. 다시 확인하세요.", AiStatus.UnsupportedVersion);
+            DiagnosticLog.Write("host", "ai.connect", "failure", "AI_CHECK_TIMEOUT", caughtFailure, new() { ["stage"] = stage });
+            return new(false, "Codex CLI 또는 구독 상태 확인 시간이 초과되었습니다.", AiStatus.CheckTimedOut);
         }
-        catch (System.ComponentModel.Win32Exception caughtFailure)
+        catch (Exception caughtFailure) when (caughtFailure is System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException)
         {
-            DiagnosticLog.Caught("host", caughtFailure);
-            return new(false, "설치된 Codex CLI를 실행할 수 없습니다.", AiStatus.UnsupportedVersion);
+            DiagnosticLog.Write("host", "ai.connect", "failure", "AI_CLI_EXECUTION", caughtFailure, new() { ["stage"] = stage });
+            return new(false, "Codex CLI를 실행하거나 상태를 읽지 못했습니다.", AiStatus.CliLaunchFailed);
         }
     }
 

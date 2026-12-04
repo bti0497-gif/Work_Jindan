@@ -3,10 +3,12 @@
   <PropertyGroup><StudioPackageRoot Condition="'$(StudioPackageRoot)' == ''">$(MSBuildProjectDirectory)/../../../artifacts/report-studio-package</StudioPackageRoot></PropertyGroup>
   <PropertyGroup>
     <StudioReferenceRoot>$(StudioPackageRoot)/app</StudioReferenceRoot>
-    <StudioReferenceRoot Condition="'$(StudioDevelopmentRoot)' != ''">$(StudioDevelopmentRoot)/src/ReportStudio.App/bin/Debug/net10.0-windows</StudioReferenceRoot>
+    <StudioDevelopmentAppDirectory Condition="'$(StudioDevelopmentRoot)' != '' and '$(StudioDevelopmentAppDirectory)' == ''">$(StudioDevelopmentRoot)/src/ReportStudio.App/bin/Debug/net10.0-windows</StudioDevelopmentAppDirectory>
+    <StudioReferenceRoot Condition="'$(StudioDevelopmentRoot)' != ''">$(StudioDevelopmentAppDirectory)</StudioReferenceRoot>
   </PropertyGroup>
   <ItemGroup Condition="'$(StudioDevelopmentRoot)' != ''">
     <AssemblyMetadata Include="StudioDevelopmentRoot" Value="$(StudioDevelopmentRoot)" />
+    <AssemblyMetadata Include="StudioDevelopmentAppDirectory" Value="$(StudioDevelopmentAppDirectory)" />
     <AssemblyMetadata Include="StudioDevelopmentNode" Value="$(StudioDevelopmentNode)" />
     <AssemblyMetadata Include="StudioDevelopmentCodexExe" Value="$(StudioDevelopmentCodexExe)" Condition="'$(StudioDevelopmentCodexExe)' != ''" />
   </ItemGroup>
@@ -39,6 +41,7 @@
   <Target Name="RequireReportStudioPackage" BeforeTargets="ResolveAssemblyReferences">
     <Error Condition="'$(StudioDevelopmentRoot)' == '' and !Exists('$(StudioPackageRoot)/studio-package.json')" Text="Import a ReportStudio package with tools/import-report-studio.ps1 before building the WPF app. See docs/report-studio79.md." />
     <Error Condition="'$(StudioDevelopmentRoot)' != '' and ('$(Configuration)' != 'Debug' or '$(BuildInstalledLayout)' == 'true')" Text="StudioDevelopmentRoot is only supported by the local Debug build." />
+    <Error Condition="'$(StudioDevelopmentAppDirectory)' != '' and '$(StudioDevelopmentRoot)' == ''" Text="StudioDevelopmentAppDirectory requires a Studio Debug checkout." />
     <Error Condition="'$(StudioDevelopmentRoot)' != '' and (!Exists('$(StudioReferenceRoot)/ReportStudio.App.dll') or !Exists('$(StudioDevelopmentNode)') or !Exists('$(StudioDevelopmentRoot)/src/Jindan.Report.Worker/worker.mjs'))" Text="Build the Studio checkout in Debug and supply an explicit Node executable in StudioDevelopmentNode." />
     <Error Condition="'$(StudioDevelopmentCodexExe)' != '' and ('$(StudioDevelopmentRoot)' == '' or !Exists('$(StudioDevelopmentCodexExe)'))" Text="StudioDevelopmentCodexExe requires a Studio Debug checkout and an existing CLI file." />
   </Target>

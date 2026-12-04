@@ -41,6 +41,10 @@ python tests/CodexCompatibility/probe.py --development-exe $cli
 
 개발앱은 이 바이너리의 SHA-256과 버전을 다시 검증합니다. 기본 CLI 정책으로는 설치본 `0.173.0-alpha.4.1`과 안정판 `0.173.0`이 모두 실행 도구를 노출했습니다. 개발 옵션은 루프백 검증을 통과한 고정 모델 설정과 도구 정책을 사용합니다. 실제 발췌 시험은 본앱에서 로그인해 접근 가능한 프로젝트를 열고 **내 AI 구독**의 연결 상태를 확인한 다음 진행합니다.
 
+실행 중인 Debug 앱이 빌드 파일을 잠글 때는 스튜디오에 `dotnet build --artifacts-path <절대경로>`를 사용합니다. 본앱에는 기존 개발 인수와 함께 `StudioDevelopmentAppDirectory=<절대경로>/bin/ReportStudio.App/debug`와 별도 `OutDir`를 지정합니다. 본앱의 새 출력에서 `Jindan.Wpf.Desktop.dll`을 실행하면 지정한 스튜디오 Debug 빌드를 연결하며 두 연결 DLL의 SHA-256을 대조합니다.
+
+AI 연결에서는 CLI 검증과 구독 로그인 상태를 각각 확인합니다. 본앱·스튜디오 로그의 `ai.connect`에서 채널·협상·CLI·로그인 실패를 구분하고, `ai.request`에서 `harness.review`의 시작·성공·실패와 시간을 확인합니다. 보고서 발췌와 구독 자격 정보는 진단 로그에 기록하지 않습니다.
+
 ## 가져온 묶음으로 빌드
 
 스튜디오 저장소에서 `tools/export-integration.ps1`을 실행한 뒤, 이 저장소에서:

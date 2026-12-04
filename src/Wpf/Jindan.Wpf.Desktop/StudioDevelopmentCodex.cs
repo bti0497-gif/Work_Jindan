@@ -19,11 +19,13 @@ internal sealed record StudioDevelopmentCodex(string Executable)
         return Path.IsPathFullyQualified(value ?? "") ? new(value!) : null;
     }
 
-    internal bool IsVerified()
+    internal async Task<bool> IsVerifiedAsync(CancellationToken ct)
     {
         if (!File.Exists(Executable)) return false;
-        using var binary = File.OpenRead(Executable);
-        return Convert.ToHexString(SHA256.HashData(binary)) == ExecutableSha256;
+        await using var binary = new FileStream(Executable, FileMode.Open, FileAccess.Read, FileShare.Read,
+            bufferSize: 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        var hash = await SHA256.HashDataAsync(binary, ct).ConfigureAwait(false);
+        return Convert.ToHexString(hash) == ExecutableSha256;
     }
 
     internal string[] ExecutionPolicy(string workingDirectory)

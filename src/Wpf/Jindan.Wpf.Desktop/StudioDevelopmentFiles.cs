@@ -17,10 +17,10 @@ internal sealed record StudioDevelopmentFiles(string Root, string Node, string E
         var root = metadata.SingleOrDefault(item => item.Key == "StudioDevelopmentRoot")?.Value;
         if (string.IsNullOrEmpty(root)) return null;
         var node = metadata.SingleOrDefault(item => item.Key == "StudioDevelopmentNode")?.Value;
-        if (!Path.IsPathFullyQualified(root) || node == null || !Path.IsPathFullyQualified(node))
-            throw new InvalidDataException("The Studio Debug checkout and Node executable require absolute paths.");
-
-        var app = Path.Combine(root, "src", "ReportStudio.App", "bin", "Debug", "net10.0-windows");
+        var app = metadata.SingleOrDefault(item => item.Key == "StudioDevelopmentAppDirectory")?.Value;
+        if (!Path.IsPathFullyQualified(root) || node == null || !Path.IsPathFullyQualified(node) ||
+            app == null || !Path.IsPathFullyQualified(app))
+            throw new InvalidDataException("The Studio Debug checkout, build directory and Node executable require absolute paths.");
         var entry = Path.Combine(app, "ReportStudio.App.dll");
         if (!File.Exists(entry) || !File.Exists(node) ||
             !File.Exists(Path.Combine(root, "src", "Jindan.Report.Worker", "worker.mjs")))

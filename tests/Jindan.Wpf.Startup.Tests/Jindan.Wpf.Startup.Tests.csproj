@@ -3,7 +3,8 @@
  <PropertyGroup><StudioPackageRoot Condition="'$(StudioPackageRoot)' == ''">$(MSBuildProjectDirectory)/../../artifacts/report-studio-package</StudioPackageRoot></PropertyGroup>
  <PropertyGroup>
   <StudioReferenceRoot>$(StudioPackageRoot)/app</StudioReferenceRoot>
-  <StudioReferenceRoot Condition="'$(StudioDevelopmentRoot)' != ''">$(StudioDevelopmentRoot)/src/ReportStudio.App/bin/Debug/net10.0-windows</StudioReferenceRoot>
+  <StudioDevelopmentAppDirectory Condition="'$(StudioDevelopmentRoot)' != '' and '$(StudioDevelopmentAppDirectory)' == ''">$(StudioDevelopmentRoot)/src/ReportStudio.App/bin/Debug/net10.0-windows</StudioDevelopmentAppDirectory>
+  <StudioReferenceRoot Condition="'$(StudioDevelopmentRoot)' != ''">$(StudioDevelopmentAppDirectory)</StudioReferenceRoot>
  </PropertyGroup>
  <ItemGroup>
   <Reference Include="ReportStudio.Contracts"><HintPath>$(StudioReferenceRoot)/ReportStudio.Contracts.dll</HintPath></Reference>

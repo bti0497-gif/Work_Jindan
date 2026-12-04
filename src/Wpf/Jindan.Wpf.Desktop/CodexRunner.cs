@@ -10,13 +10,13 @@ namespace Jindan.Fluent.Desktop;
 
 internal sealed class CodexRunner(CodexReportEditAgent member) : IStudioAiRunner
 {
-    public void Observe(string stage,AiError? error,int items,long elapsedMs)
-    {
-        var code=error switch { AiError.Quota=>"AI_QUOTA",AiError.RateLimited=>"AI_RATE_LIMIT",AiError.LoginRequired=>"AI_LOGIN",
-            AiError.Timeout=>"TIMEOUT",AiError.Cancelled=>"CANCELLED",AiError.InvalidMessage=>"INVALID_DATA",
-            AiError.Unsupported=>"AI_UNSUPPORTED",AiError.Unavailable=>"AI_UNAVAILABLE",null=>null,_=>"AI_EXECUTION" };
-        Jindan.Contracts.DiagnosticLog.Write("host","ai.request",stage,code,ctx:new(){["items"]=items},elapsedMs:elapsedMs);
-    }
+    public void ObserveConnection(string phase, AiError? error, long elapsedMs) =>
+        Jindan.Contracts.DiagnosticLog.Write("host", "ai.connect", phase, ReportAiDiagnostics.Code(error), elapsedMs: elapsedMs);
+
+    public void ObserveRequest(string phase, AiJob? job, AiError? error, int items, long elapsedMs) =>
+        Jindan.Contracts.DiagnosticLog.Write("host", "ai.request", phase, ReportAiDiagnostics.Code(error),
+            ctx: new() { ["operation"] = job is {} kind ? ReportAiDiagnostics.Operation(kind) : null, ["items"] = items },
+            elapsedMs: elapsedMs);
     internal static readonly string[] Policy=LoadPolicy();
     // Admission requires a loopback outbound tool inspection (tests/CodexCompatibility).
     // 0.171.0-alpha.13.2 still advertises functions.exec in input.additional_tools.
@@ -30,8 +30,15 @@ internal sealed class CodexRunner(CodexReportEditAgent member) : IStudioAiRunner
     public async Task<AiStatus> StatusAsync(CancellationToken ct)=>(await member.CheckConnectionAsync(ct)).Status;
     public async Task<AiAnswer> RunAsync(AiRequest request,IReadOnlyList<byte[]> images,Func<string,Task> progress,CancellationToken ct)
     {
-        var executable=member.SelectedExecutable??throw new ReportAiException(AiError.Unavailable);
-        if(!await member.IsSupportedAsync(executable,ct))throw new ReportAiException(AiError.Unsupported);
+        var executable=member.SelectedExecutable??throw new ReportAiException(AiError.MissingCli);
+        try{
+            if(!await member.IsSupportedAsync(executable,ct))throw new ReportAiException(AiError.Unsupported);
+        }catch(OperationCanceledException) when(!ct.IsCancellationRequested){
+            throw new ReportAiException(AiError.CheckTimedOut);
+        }catch(Exception error) when(error is System.ComponentModel.Win32Exception or UnauthorizedAccessException ||
+            error is IOException and not ReportAiException){
+            throw new ReportAiException(AiError.CliLaunchFailed);
+        }
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);timeout.CancelAfter(TimeSpan.FromMinutes(2));
         var folder=Directory.CreateTempSubdirectory("jindan-ai-");
         try{
