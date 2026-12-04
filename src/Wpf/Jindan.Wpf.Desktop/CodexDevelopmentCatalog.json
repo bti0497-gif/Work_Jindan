@@ -1,0 +1,28 @@
+{
+  "models": [
+    {
+      "slug": "gpt-5.5",
+      "display_name": "GPT-5.5",
+      "description": "Report evidence review",
+      "default_reasoning_level": "medium",
+      "supported_reasoning_levels": [{"effort":"medium","description":"Report evidence review"}],
+      "shell_type": "shell_command",
+      "visibility": "list",
+      "supported_in_api": true,
+      "priority": 13,
+      "base_instructions": "Review the bounded report evidence provided by the host.",
+      "supports_reasoning_summaries": true,
+      "support_verbosity": true,
+      "default_verbosity": "low",
+      "apply_patch_tool_type": null,
+      "truncation_policy": {"mode":"tokens","limit":10000},
+      "supports_parallel_tool_calls": false,
+      "context_window": 272000,
+      "max_context_window": 272000,
+      "input_modalities": ["text","image"],
+      "experimental_supported_tools": [],
+      "prefer_websockets": false,
+      "tool_mode": "direct"
+    }
+  ]
+}

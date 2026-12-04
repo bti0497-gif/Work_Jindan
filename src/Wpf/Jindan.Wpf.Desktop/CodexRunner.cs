@@ -30,7 +30,7 @@ internal sealed class CodexRunner(CodexReportEditAgent member) : IStudioAiRunner
     public async Task<AiStatus> StatusAsync(CancellationToken ct)=>(await member.CheckConnectionAsync(ct)).Status;
     public async Task<AiAnswer> RunAsync(AiRequest request,IReadOnlyList<byte[]> images,Func<string,Task> progress,CancellationToken ct)
     {
-        var executable=CodexReportEditAgent.FindCodex()??throw new ReportAiException(AiError.Unavailable);
+        var executable=member.SelectedExecutable??throw new ReportAiException(AiError.Unavailable);
         if(!await member.IsSupportedAsync(executable,ct))throw new ReportAiException(AiError.Unsupported);
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);timeout.CancelAfter(TimeSpan.FromMinutes(2));
         var folder=Directory.CreateTempSubdirectory("jindan-ai-");
@@ -44,7 +44,7 @@ internal sealed class CodexRunner(CodexReportEditAgent member) : IStudioAiRunner
                 RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,
                 StandardInputEncoding=new UTF8Encoding(false),StandardOutputEncoding=Encoding.UTF8};
             member.SetMemberEnvironment(start);
-            foreach(var arg in Policy.Concat(["-a","never","exec","--ignore-user-config","--ignore-rules","--ephemeral","--sandbox",
+            foreach(var arg in member.ExecutionPolicy(folder.FullName).Concat(["-a","never","exec","--ignore-user-config","--ignore-rules","--ephemeral","--sandbox",
                 "read-only","--skip-git-repo-check","--json","--output-schema",schema])) start.ArgumentList.Add(arg);
             for(int i=0;i<images.Count;i++){
                 var path=Path.Combine(folder.FullName,$"input-{i}.png");await File.WriteAllBytesAsync(path,images[i],timeout.Token);

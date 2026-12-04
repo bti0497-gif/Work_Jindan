@@ -1,8 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
  <PropertyGroup><OutputType>Exe</OutputType><UseAppHost>false</UseAppHost><UseWPF>true</UseWPF></PropertyGroup>
  <PropertyGroup><StudioPackageRoot Condition="'$(StudioPackageRoot)' == ''">$(MSBuildProjectDirectory)/../../artifacts/report-studio-package</StudioPackageRoot></PropertyGroup>
+ <PropertyGroup>
+  <StudioReferenceRoot>$(StudioPackageRoot)/app</StudioReferenceRoot>
+  <StudioReferenceRoot Condition="'$(StudioDevelopmentRoot)' != ''">$(StudioDevelopmentRoot)/src/ReportStudio.App/bin/Debug/net10.0-windows</StudioReferenceRoot>
+ </PropertyGroup>
  <ItemGroup>
-  <Reference Include="ReportStudio.Contracts"><HintPath>$(StudioPackageRoot)/app/ReportStudio.Contracts.dll</HintPath></Reference>
+  <Reference Include="ReportStudio.Contracts"><HintPath>$(StudioReferenceRoot)/ReportStudio.Contracts.dll</HintPath></Reference>
+  <Reference Include="ReportStudio.Launch"><HintPath>$(StudioReferenceRoot)/ReportStudio.Launch.dll</HintPath></Reference>
   <ProjectReference Include="../../src/Wpf/Jindan.Wpf.Desktop/Jindan.Wpf.Desktop.csproj" />
   <ProjectReference Include="../../src/Wpf/Jindan.Wpf.Login/Jindan.Wpf.Login.csproj" />
   <ProjectReference Include="../../src/Wpf/Jindan.Wpf.Projects/Jindan.Wpf.Projects.csproj" />

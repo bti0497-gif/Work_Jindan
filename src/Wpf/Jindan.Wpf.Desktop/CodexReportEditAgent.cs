@@ -17,14 +17,19 @@ internal interface IReportSubscription
     Task<ReportAgentReply> ProposeAsync(string selectedText, string request, string? previousReply, CancellationToken ct);
 }
 
-internal sealed class CodexReportEditAgent(string memberId) : IReportSubscription
+internal sealed class CodexReportEditAgent(string memberId, StudioDevelopmentCodex? development = null) : IReportSubscription
 {
     private readonly string profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "Jindan", "AI", Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(memberId))));
 
+    internal string? SelectedExecutable => development?.Executable ?? FindCodex();
+
+    internal string[] ExecutionPolicy(string workingDirectory) =>
+        development?.ExecutionPolicy(workingDirectory) ?? CodexRunner.Policy;
+
     public async Task<ReportAgentConnection> LoginAsync(CancellationToken ct)
     {
-        if (FindCodex() is not { } executable) return new(false, "CLI 없음 · 공식 설치 안내를 확인하세요.", AiStatus.MissingCli);
+        if (SelectedExecutable is not { } executable) return new(false, "CLI 없음 · 공식 설치 안내를 확인하세요.", AiStatus.MissingCli);
         if (!await IsSupportedAsync(executable,ct)) return new(false,"CLI 지원 확인 안 됨",AiStatus.UnsupportedVersion);
         Directory.CreateDirectory(profile);
         var start = new ProcessStartInfo(executable) { UseShellExecute = false, WorkingDirectory = profile };
@@ -46,10 +51,12 @@ internal sealed class CodexReportEditAgent(string memberId) : IReportSubscriptio
 
     internal async Task<bool> IsSupportedAsync(string executable,CancellationToken ct)
     {
+        if (development != null && (executable != development.Executable || !development.IsVerified())) return false;
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(8));
         var result=await RunAsync(executable,["--version"],Path.GetTempPath(),null,timeout.Token);
-        return result.Code==0 && CodexRunner.IsSupported(result.Output.Trim());
+        var version = result.Output.Trim();
+        return result.Code == 0 && (development != null ? version == StudioDevelopmentCodex.Version : CodexRunner.IsSupported(version));
     }
     private const string Schema = """
         {"type":"object","additionalProperties":false,"required":["message","replacement"],
@@ -58,7 +65,7 @@ internal sealed class CodexReportEditAgent(string memberId) : IReportSubscriptio
 
     public async Task<ReportAgentConnection> CheckConnectionAsync(CancellationToken ct)
     {
-        if (FindCodex() is not { } executable) return new(false, "CLI 없음 · 공식 설치 안내를 확인하세요.",AiStatus.MissingCli);
+        if (SelectedExecutable is not { } executable) return new(false, "CLI 없음 · 공식 설치 안내를 확인하세요.",AiStatus.MissingCli);
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(12));
@@ -90,7 +97,7 @@ internal sealed class CodexReportEditAgent(string memberId) : IReportSubscriptio
         if (selectedText.Length is < 1 or > 6000 || request.Length is < 1 or > 2000 || previousReply?.Length > 4000)
             throw new InvalidDataException("선택한 문단과 요청의 길이를 확인하세요.");
         var connection = await CheckConnectionAsync(ct).ConfigureAwait(false);
-        if (!connection.Connected || FindCodex() is not { } executable) throw new IOException(connection.Message);
+        if (!connection.Connected || SelectedExecutable is not { } executable) throw new IOException(connection.Message);
         var folder = Directory.CreateTempSubdirectory("report-studio-chat-");
         var schema = Path.Combine(folder.FullName, "reply.json");
         try
@@ -108,7 +115,7 @@ internal sealed class CodexReportEditAgent(string memberId) : IReportSubscriptio
                 Do not call tools. Do not claim changes were applied.
                 """ + "\n" + JsonSerializer.Serialize(new { selectedText, request, previousReply });
             var result = await RunAsync(executable,
-                [.. CodexRunner.Policy, "-a", "never", "exec", "--ignore-user-config", "--ignore-rules", "--ephemeral",
+                [.. ExecutionPolicy(folder.FullName), "-a", "never", "exec", "--ignore-user-config", "--ignore-rules", "--ephemeral",
                     "--sandbox", "read-only", "--skip-git-repo-check", "--json", "--output-schema", schema, "-"],
                 folder.FullName, prompt, timeout.Token).ConfigureAwait(false);
             if (result.Code != 0) throw new IOException("Codex가 수정 제안을 반환하지 못했습니다. 연결 상태를 확인해 주세요.");

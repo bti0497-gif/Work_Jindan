@@ -1,0 +1,84 @@
+using System.IO;
+using System.Security.Cryptography;
+using Jindan.Fluent.Desktop;
+using ReportStudio.Contracts;
+using ReportStudio.Launch;
+
+internal static class DevelopmentStudioChecks
+{
+    private static readonly byte[] Png = Convert.FromBase64String(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+
+    private sealed class Replay : IStudioAiRunner
+    {
+        internal int Requests { get; private set; }
+        public Task<AiStatus> StatusAsync(CancellationToken ct) => Task.FromResult(AiStatus.Connected);
+        public async Task<AiAnswer> RunAsync(AiRequest request, IReadOnlyList<byte[]> images, Func<string, Task> progress, CancellationToken ct)
+        {
+            if (request.Kind != AiJob.HarnessReview || request.IssueId != "synthetic-issue" ||
+                request.Evidence.First().Excerpt != "synthetic-only" ||
+                !request.Attachments.Select(image => image.Purpose).SequenceEqual(["source", "draft"]) ||
+                images.Count != 2 || images.Any(image => !image.AsSpan().SequenceEqual(Png)))
+                throw new InvalidDataException("Unexpected synthetic harness request.");
+            Requests++;
+            await progress("proposing");
+            return new([new("item-A", "uncertain", ["source"], "합성 검토", "medium")], [], []);
+        }
+    }
+
+    internal static async Task Run(Action<bool, string> check)
+    {
+        var local = StudioDevelopmentFiles.Read(null) ?? throw new InvalidOperationException("Build with a Studio Debug checkout.");
+        check(File.Exists(local.Entry) && File.Exists(local.Node) && StudioDevelopmentFiles.Read("installed-fixture") == null &&
+            Path.GetRelativePath(local.Root, local.SessionsDirectory) == Path.Combine("artifacts", "completion", "p3-host"),
+            "Debug host binds the verified Studio build and keeps installed resolution separate");
+        var runtime = Environment.ProcessPath!;
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        if (StudioDevelopmentCodex.Read(null) is { } cli)
+        {
+            var member = new CodexReportEditAgent("studio-development-fixture", cli);
+            check(await member.IsSupportedAsync(cli.Executable, limit.Token) && StudioDevelopmentCodex.Read("installed-fixture") == null &&
+                !CodexRunner.IsSupported(StudioDevelopmentCodex.Version),
+                "only the Debug opt-in admits the probed CLI binary and installed resolution stays separate");
+        }
+        var context = new StudioContext("synthetic", "project:studio-dev", "개발 연결 합성 시험", local.Root, local.Node,
+            Path.GetFullPath(Path.Combine("artifacts", "studio-development-check", Guid.NewGuid().ToString("N"))));
+        using var child = await StudioHost.StartAsync(runtime, typeof(DevelopmentStudioChecks).Assembly.Location, context, () => true, limit.Token);
+        var replay = new Replay();
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
+        var server = StudioAiHost.ServeAsync(child.ProcessId, () => true, replay, lifetime.Token);
+        try
+        {
+            await child.WaitForExitAsync(limit.Token);
+            check(child.ExitCode == 0 && replay.Requests == 1, "parent-bound Studio connection completes one harness.review v2 request with two PNGs");
+        }
+        finally
+        {
+            await lifetime.CancelAsync();
+            await server;
+        }
+    }
+
+    internal static async Task<int> ReplayAsync(string[] args)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var studio = await StudioClient.ConnectAsync(args);
+        for (var retry = 0; retry < 3; retry++)
+        {
+            var caps = await studio.CapabilitiesAsync(limit.Token);
+            if (caps is not { Status: AiStatus.Connected, MaxImages: >= 2 } || !caps.Jobs.Contains(AiJob.HarnessReview)) continue;
+            var sha = Convert.ToHexStringLower(SHA256.HashData(Png));
+            var binding = new AiBinding(Guid.NewGuid(), "doc", "chapter", 1, 0, sha, sha, sha);
+            var region = new AiRegion("source", 1, 10, 10, 20, 20, 0, sha);
+            var attachment = new AiPng("source", "source", Png.Length, 1, 1, sha);
+            var request = new AiRequest(2, AiJob.HarnessReview, binding, "Inspect synthetic issue",
+                ["item-A"], [], [new("source", "synthetic-only") { Region = region },
+                    new("draft", "synthetic-candidate") { Region = region with { Space = "draft" } }],
+                [attachment, attachment with { EvidenceId = "draft", Purpose = "draft" }])
+                { IssueId = "synthetic-issue", Rule = "fixture" };
+            var result = await studio.RequestAsync(request, [Png, Png], null, limit.Token);
+            return result.Binding == binding && result.Answer.Decisions.Single().Verdict == "uncertain" ? 0 : 2;
+        }
+        return 3;
+    }
+}

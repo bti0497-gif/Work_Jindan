@@ -30,6 +30,13 @@ internal static class Program
     {
         try
         {
+            if (args.FirstOrDefault() == "--host-pipe") return DevelopmentStudioChecks.ReplayAsync(args).GetAwaiter().GetResult();
+            if (args is ["--studio-development"])
+            {
+                DevelopmentStudioChecks.Run(Check).GetAwaiter().GetResult();
+                Console.WriteLine($"PASS TOTAL {passed}; synthetic development connection");
+                return 0;
+            }
             if(args is ["--community-screens"]){
                 var application=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
                 application.Resources=new ResourceDictionary{Source=new Uri("pack://application:,,,/Jindan.Wpf.Shared;component/CompactTheme.xaml")};

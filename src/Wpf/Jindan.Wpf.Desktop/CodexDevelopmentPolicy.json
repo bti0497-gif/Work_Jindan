@@ -1,0 +1,8 @@
+[
+  "-c", "model=\"gpt-5.5\"",
+  "--disable", "code_mode_only",
+  "--disable", "view_image",
+  "-c", "agents.enabled=false",
+  "-c", "tools.experimental_request_user_input.enabled=false",
+  "-c", "multi_agent_v2.disable_native_tools=true"
+]

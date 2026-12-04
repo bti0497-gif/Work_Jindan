@@ -13,6 +13,8 @@ import threading
 
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = ROOT / "src/Wpf/Jindan.Wpf.Desktop/CodexPolicy.json"
+DEVELOPMENT_POLICY = POLICY.with_name("CodexDevelopmentPolicy.json")
+DEVELOPMENT_CATALOG = POLICY.with_name("CodexDevelopmentCatalog.json")
 def png():
     def chunk(tag, data):
         return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
@@ -52,8 +54,9 @@ class Receiver(http.server.BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--expect-blocked", action="store_true", help="Regression check for the known blocked local build")
+    parser.add_argument("--development-exe", type=Path, help="Check the opt-in Debug model and policy with this exact CLI")
     options = parser.parse_args()
-    exe = shutil.which("codex.exe")
+    exe = str(options.development_exe.resolve()) if options.development_exe else shutil.which("codex.exe")
     if not exe:
         raise SystemExit("CLI missing")
     with tempfile.TemporaryDirectory() as temp, http.server.ThreadingHTTPServer(("127.0.0.1", 0), Receiver) as server:
@@ -71,7 +74,13 @@ def main():
             (root / name).write_bytes(png())
         url = f"http://127.0.0.1:{server.server_port}/v1"
         # Only provider/transport are substituted. Both use the same production feature switches.
-        args = [exe, *json.loads(POLICY.read_text()), "-c", 'model_provider="fixture"',
+        policy = json.loads(POLICY.read_text())
+        if options.development_exe:
+            catalog = root / "catalog.json"
+            catalog.write_bytes(DEVELOPMENT_CATALOG.read_bytes())
+            policy += json.loads(DEVELOPMENT_POLICY.read_text())
+            policy += ["-c", "model_catalog_json=" + json.dumps(catalog.as_posix())]
+        args = [exe, *policy, "-c", 'model_provider="fixture"',
                 "-c", 'model_providers.fixture.name="fixture"', "-c", f'model_providers.fixture.base_url="{url}"',
                 "-c", 'model_providers.fixture.wire_api="responses"', "-a", "never", "exec",
                 "--ignore-user-config", "--ignore-rules", "--ephemeral", "--sandbox", "read-only",
@@ -82,6 +91,7 @@ def main():
         server.shutdown()
         if not observed:
             print(version, "no inspectable request; unsupported. Exit", result.returncode)
+            print(result.stderr.decode("utf-8", errors="replace").strip())
             return 2
         tools, images, schema = observed[0]
         print(version, "tools =", tools, "images =", images, "format =", schema)

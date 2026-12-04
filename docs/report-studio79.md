@@ -12,7 +12,33 @@
 로그인·프로젝트 접근 확인은 이 앱이 소유하며 스튜디오에는 비밀번호/토큰을
 보내지 않습니다. 스튜디오를 직접 실행하면 작업 화면을 열지 않고 종료합니다.
 
-## 개발 빌드 준비
+## 스튜디오 작업 트리를 연결하는 Debug 빌드
+
+스튜디오 저장소에서 Node 의존성을 설치하고 `./tools/dotnet.ps1 build ReportStudio.slnx`로 Debug 빌드를 완료한 다음 본앱 저장소에서 실행합니다.
+
+```powershell
+$node = (Get-Command node.exe -CommandType Application).Source
+./tools/dotnet.ps1 build Jindan.Wpf.slnx -c Debug '-p:StudioDevelopmentRoot=F:/jindan-report-studio' "-p:StudioDevelopmentNode=$node"
+./.tools/dotnet/dotnet.exe tests/Jindan.Wpf.Startup.Tests/bin/Debug/net10.0-windows/Jindan.Wpf.Startup.Tests.dll --studio-development
+```
+
+이 빌드는 스튜디오 작업 트리에서 실행 파일과 워커를 찾고 두 앱의 연결 DLL 및 계약 DLL이 일치하는지 확인합니다. 개발 옵션은 미설치 Debug 실행에만 적용되고 작업 파일은 스튜디오 저장소의 `artifacts/completion/p3-host` 아래에 생성됩니다. 실제 개발앱에서도 로그인 후 권한이 있는 프로젝트에서 **보고서 스튜디오**를 열고, 2탭 쪽 대조 화면에서 **AI 검토·재재현**을 실행합니다.
+
+`--studio-development`는 부모 프로세스에 연결된 시험 자식에서 합성 PNG 두 장과 `harness.review` v2의 요청·답변을 확인합니다.
+
+### 실제 구독 시험용 Debug 옵션
+
+공식 `@openai/codex@0.173.0-win32-x64` 배포본의 `codex.exe` 절대 경로를 사용합니다. 먼저 동일 실행 파일로 로컬 요청의 도구 0개, PNG 두 장, JSON 스키마를 확인합니다.
+
+```powershell
+$cli = 'F:/path/to/verified/codex.exe'
+python tests/CodexCompatibility/probe.py --development-exe $cli
+./tools/dotnet.ps1 build Jindan.Wpf.slnx -c Debug '-p:StudioDevelopmentRoot=F:/jindan-report-studio' "-p:StudioDevelopmentNode=$node" "-p:StudioDevelopmentCodexExe=$cli"
+```
+
+개발앱은 이 바이너리의 SHA-256과 버전을 다시 검증합니다. 기본 CLI 정책으로는 설치본 `0.173.0-alpha.4.1`과 안정판 `0.173.0`이 모두 실행 도구를 노출했습니다. 개발 옵션은 루프백 검증을 통과한 고정 모델 설정과 도구 정책을 사용합니다. 실제 발췌 시험은 본앱에서 로그인해 접근 가능한 프로젝트를 열고 **내 AI 구독**의 연결 상태를 확인한 다음 진행합니다.
+
+## 가져온 묶음으로 빌드
 
 스튜디오 저장소에서 `tools/export-integration.ps1`을 실행한 뒤, 이 저장소에서:
 

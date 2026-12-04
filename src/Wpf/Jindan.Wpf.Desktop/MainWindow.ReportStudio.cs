@@ -30,7 +30,7 @@ public partial class MainWindow
         subscriptionDialog = operation;
         try
         {
-            await SubscriptionWindow.ConnectAsync(this,new CodexReportEditAgent(member.Id),operation.Token,showConnected:true);
+            await SubscriptionWindow.ConnectAsync(this,new CodexReportEditAgent(member.Id, StudioDevelopmentCodex.Read(App.Installation)),operation.Token,showConnected:true);
         }
         catch (OperationCanceledException caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); }
         catch (Exception caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); MessageBox.Show(this, "구독 연결을 확인하지 못했습니다. " + BasicMode, "내 AI 구독"); }
@@ -53,19 +53,20 @@ public partial class MainWindow
             var projects = await server.ListProjectsAsync(launch.Token);
             if (!projects.Any(item => item.Id == project.Id)) throw new UnauthorizedAccessException("Project access is no longer available.");
             var installed = App.Installation;
+            var development = StudioDevelopmentFiles.Read(installed);
             var root = installed ?? FindReportRepository();
             var runtime = installed == null ? Path.Combine(root,".tools","dotnet","dotnet.exe") :
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"dotnet","dotnet.exe");
-            var package = installed == null ? Path.Combine(AppContext.BaseDirectory,"report-studio") : Path.Combine(installed,"modules","engine-worker");
-            var node = Path.Combine(package,"runtime","node.exe");
-            var userWork = installed == null ? Path.Combine(root,"artifacts","report-studio") :
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Deojon","Jindan","studio-sessions");
+            var package = development?.Root ?? (installed == null ? Path.Combine(AppContext.BaseDirectory,"report-studio") : Path.Combine(installed,"modules","engine-worker"));
+            var node = development?.Node ?? Path.Combine(package,"runtime","node.exe");
+            var userWork = development?.SessionsDirectory ?? (installed == null ? Path.Combine(root,"artifacts","report-studio") :
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Deojon","Jindan","studio-sessions"));
             var data = Path.Combine(userWork, "run-"+DiagnosticLog.RunId.ToString("N"), Guid.NewGuid().ToString("N"));
-            var entry = installed == null ? Path.Combine(package,"app","ReportStudio.App.dll") :
-                Path.Combine(installed,"modules","report-studio","ReportStudio.App.dll");
+            var entry = development?.Entry ?? (installed == null ? Path.Combine(package,"app","ReportStudio.App.dll") :
+                Path.Combine(installed,"modules","report-studio","ReportStudio.App.dll"));
             bool Authorized() => !launch.IsCancellationRequested && !context.ExitRequested && server.IsAuthenticated &&
                 server.Member?.Id == member.Id && context.SelectedProject?.Id == project.Id;
-            var agent = new CodexReportEditAgent(member.Id);
+            var agent = new CodexReportEditAgent(member.Id, StudioDevelopmentCodex.Read(installed));
             if (!Authorized()) return;
             var bridge=workspace==null?null:new ReportSourceBridge(data,workspace,Authorized);
             bridge?.Prepare();
