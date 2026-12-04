@@ -21,7 +21,7 @@ internal static class ReportAiBridge
     private static async Task WatchCallerAsync(NamedPipeServerStream pipe, CancellationTokenSource turn, CancellationToken ct)
     {
         try { await pipe.ReadExactlyAsync(new byte[1], ct); }
-        catch (OperationCanceledException caughtFailure) when (ct.IsCancellationRequested) { DiagnosticLog.Caught("host", caughtFailure); return; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
         catch (IOException caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); }
         await turn.CancelAsync();
     }
@@ -76,7 +76,7 @@ internal static class ReportAiBridge
                 catch (Exception ex) when (ex is IOException or JsonException or OperationCanceledException or InvalidDataException) { DiagnosticLog.Caught("host", ex); }
             }
         }
-        catch (OperationCanceledException caughtFailure) when (ct.IsCancellationRequested) { DiagnosticLog.Caught("host", caughtFailure); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
     }
 
     private static async Task SendAsync(NamedPipeServerStream pipe, Reply reply, CancellationToken ct)

@@ -57,12 +57,59 @@ internal static class DevelopmentStudioChecks
             await lifetime.CancelAsync();
             await server;
         }
+        await ReopenAsync(check, local, runtime, limit.Token);
+    }
+
+    private static async Task ReopenAsync(Action<bool, string> check, StudioDevelopmentFiles local, string runtime,
+        CancellationToken limit)
+    {
+        var sessions = new ReportStudioSessions();
+        var root = Path.GetFullPath(Path.Combine("artifacts", "studio-development-check", Guid.NewGuid().ToString("N")));
+        var context = new StudioContext("synthetic", "project:studio-reopen", "다시 열기 합성 시험", local.Root, local.Node, root);
+        var entry = typeof(DevelopmentStudioChecks).Assembly.Location;
+        try
+        {
+            await sessions.RunAsync(async session => session.Host = await StudioHost.StartAsync(runtime,
+                Path.Combine(root, "missing.dll"), context, () => true, limit));
+            throw new InvalidOperationException("Missing Studio entry was accepted.");
+        }
+        catch (FileNotFoundException) { check(sessions.Current == null, "a failed Studio startup releases the launch slot"); }
+
+        int[] exitCodes = [0, 22, 2, 0];
+        for (var index = 0; index < exitCodes.Length; index++)
+        {
+            var expected = exitCodes[index];
+            var fixture = context with { DataRoot = Path.Combine(root, $"reopen-{expected}") };
+            Task? completion = null;
+            await sessions.RunAsync(async session =>
+            {
+                completion = session.Closed;
+                var authorized = 1;
+                bool Authorized() => Volatile.Read(ref authorized) == 1;
+                var child = await StudioHost.StartAsync(runtime, entry, fixture, Authorized, limit);
+                session.Host = child;
+                if (expected == 22) Volatile.Write(ref authorized, 0);
+                var serviceLifetime = CancellationTokenSource.CreateLinkedTokenSource(session.Token, limit);
+                var service = Task.Delay(Timeout.Infinite, serviceLifetime.Token);
+                try { await child.WaitForExitAsync(limit); }
+                finally { await ReportStudioSessions.StopServicesAsync(serviceLifetime, service); }
+                check(child.ExitCode == expected && service.IsCanceled, $"Studio launch {index + 1} closes ({expected}) and cancels its service");
+            });
+            check(sessions.Current == null && completion?.IsCompletedSuccessfully == true,
+                $"Studio launch {index + 1} releases the parent slot for another open");
+        }
     }
 
     internal static async Task<int> ReplayAsync(string[] args)
     {
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         using var studio = await StudioClient.ConnectAsync(args);
+        switch (Path.GetFileName(studio.Context.DataRoot))
+        {
+            case "reopen-0": return 0;
+            case "reopen-2": return 2;
+            case "reopen-22": return await studio.WatchHostAsync(limit.Token) == "hostRequested" ? 22 : 3;
+        }
         for (var retry = 0; retry < 3; retry++)
         {
             var caps = await studio.CapabilitiesAsync(limit.Token);

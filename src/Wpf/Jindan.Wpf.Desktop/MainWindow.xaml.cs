@@ -132,7 +132,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if(!e.Cancel && !fileEditsFinished && explorer?.HasEditingFiles==true){e.Cancel=true;checkingFileEdits=true;_=FinishFileEdits();}
         if (!e.Cancel)
         {
-            var pending = context.ExitRequested ? null : studioClosed?.Task;
+            var pending = context.ExitRequested ? null : studioSessions.Current?.Closed;
             context.ExitRequested = true;
             CloseReportStudio();
             if (pending is { IsCompleted:false })
