@@ -13,6 +13,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     readonly StartupModuleLoader modules;
     bool starting;
     public ProjectChoice? CurrentProject => context.SelectedProject;
+    void SetWorkspaceTitle(ProjectChoice? project = null)
+    {
+        var app = server is IStudioLocalDevelopmentSignIn ? "개발 로그인 모드" : "더죤환경기술";
+        AppTitle.Title = Title = project is null
+            ? (server is IStudioLocalDevelopmentSignIn ? app : "더죤환경기술(주) · 기술진단팀")
+            : $"{app} · {project.Name}";
+    }
     public MainWindow(IStartupServer server, StartupUiContext context, StartupModuleLoader modules)
     {
         this.server = server; this.context = context; this.modules = modules;
@@ -40,7 +47,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (starting) return;
         CloseReportStudio();
         starting = true; MainMenu.IsEnabled = false; ClearWorkspace(); context.SelectedProject = null; context.ProjectFile = null;
-        AppTitle.Title = Title = "더죤환경기술(주) · 기술진단팀";
+        SetWorkspaceTitle();
         try
         {
             while (!context.ExitRequested)
@@ -56,7 +63,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 if (context.LoginRequired) { server.ForgetDriveGrant(); projectOnly = false; continue; }
                 if (context.SelectedProject is null || !server.IsAuthenticated) { projectOnly = false; continue; }
                 MainMenu.IsEnabled = true;
-                AppTitle.Title = Title = $"더죤환경기술 · {context.SelectedProject.Name}";
+                SetWorkspaceTitle(context.SelectedProject);
                 OpenProjectWorkspace();
                 return;
             }
@@ -95,7 +102,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 if(explorer!=null && !await explorer.FinishEditingAsync())return;
                 if (project.Id != context.SelectedProject?.Id) CloseReportStudio();
                 context.SelectedProject = project; context.ProjectFile = selection.ProjectFile; OpenProjectWorkspace();
-                AppTitle.Title = Title = $"더죤환경기술 · {project.Name}";
+                SetWorkspaceTitle(project);
             }
         }
         catch (System.Exception caughtFailure)

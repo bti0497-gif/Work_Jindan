@@ -58,7 +58,13 @@ public partial class MainWindow
     void ShowWorkspace(bool files)
     {
         WorkspaceHost.Children.Clear();
-        if(workspace==null){WorkspaceHost.Children.Add(ProjectPanels.Text("프로젝트 연결 정보를 확인해 주세요."));return;}
+        if(workspace==null)
+        {
+            WorkspaceHost.Children.Add(ProjectPanels.Text(server is IStudioLocalDevelopmentSignIn
+                ? "로컬 프로젝트가 열렸습니다. 위 메뉴에서 보고서 스튜디오를 선택해 주세요."
+                : "프로젝트 연결 정보를 확인해 주세요."));
+            return;
+        }
         if(files && explorer==null){
             explorer=new ProjectExplorer(workspace,App.Installation is {} installed?System.IO.Path.Combine(installed,"modules","engine-worker"):null);
             explorer.SendSource+=OpenReportSource;

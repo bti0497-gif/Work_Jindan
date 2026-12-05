@@ -26,6 +26,11 @@ public interface IStartupServer : IDisposable
     void Disconnect();
 }
 
+public interface IStudioLocalDevelopmentSignIn
+{
+    void SignInLocally(CancellationToken ct);
+}
+
 public static class StartupMessages
 {
     public static bool RequiresLogin(Exception error) => error is CloudConnectionException &&

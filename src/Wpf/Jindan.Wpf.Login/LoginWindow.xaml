@@ -13,6 +13,10 @@
      <TextBlock Text="기술진단팀 협업 스튜디오" FontSize="12" Margin="0,2,0,0" />
     </StackPanel>
    </Grid>
+   <StackPanel x:Name="DevelopmentMode" Visibility="Collapsed" Margin="0,0,0,16">
+    <TextBlock Text="개발 로그인 모드" FontWeight="SemiBold" />
+    <TextBlock Text="이 PC에서 보고서 스튜디오를 시험하는 로컬 세션입니다." TextWrapping="Wrap" Margin="0,4,0,0" />
+   </StackPanel>
    <Grid x:Name="Fields">
     <Grid.ColumnDefinitions><ColumnDefinition Width="56" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="8" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>

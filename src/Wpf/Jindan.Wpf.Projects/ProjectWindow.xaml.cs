@@ -29,8 +29,16 @@ public partial class ProjectWindow : StartupDialog
     {
         this.server = server; fileServer = server as IProjectFileServer;
         catalog = new(ProjectFileCatalog.Location(context.PreferencesPath, fileServer?.CurrentServerId ?? "", server.Member?.Id ?? ""));
-        Model = new(server, WithFileLocation); InitializeComponent(); DataContext = Model;
+        var local = server is IStudioLocalDevelopmentSignIn;
+        Model = new(server, local ? null : WithFileLocation); InitializeComponent(); DataContext = Model;
         StartDate.SelectedDate = EndDate.SelectedDate = DateTime.Today;
+        if (local)
+        {
+            Subtitle.Text = "개발 로그인 모드 · 로컬 시험용 프로젝트를 선택해 주세요.";
+            EditorHeading.Text = "로컬 프로젝트 열기";
+            ProjectEditor.Visibility = CreateButton.Visibility = FileOpenButton.Visibility =
+                FileSaveButton.Visibility = FileLocationColumn.Visibility = Visibility.Collapsed;
+        }
         if (context.CanCancelProjectSelection)
         {
             ExitButton.Content = "취소";

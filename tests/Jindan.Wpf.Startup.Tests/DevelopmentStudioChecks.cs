@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Jindan.Contracts;
 using Jindan.Fluent.Desktop;
+using Jindan.Startup;
 using ReportStudio.Contracts;
 using ReportStudio.Launch;
 
@@ -46,6 +47,7 @@ internal static class DevelopmentStudioChecks
         check(File.Exists(local.Entry) && File.Exists(local.Node) && StudioDevelopmentFiles.Read("installed-fixture") == null &&
             Path.GetRelativePath(local.Root, local.SessionsDirectory) == Path.Combine("artifacts", "completion", "p3-host"),
             "Debug host binds the verified Studio build and keeps installed resolution separate");
+        await LocalLoginAsync(check);
         var runtime = Environment.ProcessPath!;
         using var admission = new CancellationTokenSource(TimeSpan.FromSeconds(115));
         if (StudioDevelopmentCodex.Read(null) is { } cli)
@@ -80,6 +82,38 @@ internal static class DevelopmentStudioChecks
             await server;
         }
         await ReopenAsync(check, local, runtime, limit.Token);
+    }
+
+    private static async Task LocalLoginAsync(Action<bool, string> check)
+    {
+        const string flag = "--studio-local-development";
+        check(StudioLocalDevelopmentLogin.Open(null, []) is null &&
+            StudioLocalDevelopmentLogin.Open("installed-fixture", [flag]) is null &&
+            StudioLocalDevelopmentLogin.Open(null, [flag, "--another-option"]) is null,
+            "only the explicit standalone Debug argument opens local login");
+        using var session = StudioLocalDevelopmentLogin.Open(null, [flag])
+            ?? throw new InvalidOperationException("The development login is missing.");
+        check(session is not IProjectFileServer && !session.IsAuthenticated && session.Member is null,
+            "local login starts signed out and exposes no company project file service");
+        try
+        {
+            await session.ListProjectsAsync(default);
+            throw new InvalidOperationException("A signed out session listed projects.");
+        }
+        catch (UnauthorizedAccessException) { }
+        var login = (IStudioLocalDevelopmentSignIn)session;
+        login.SignInLocally(default);
+        check(session.IsAuthenticated && session.Member?.Id == "studio-local-development" &&
+            (await session.ListProjectsAsync(default)).Single().Id == "studio-local-development",
+            "password-free login selects only the synthetic local project");
+        try
+        {
+            await session.CreateProjectAsync("synthetic", new("synthetic", default, default, ""), default);
+            throw new InvalidOperationException("The local session created a project.");
+        }
+        catch (InvalidOperationException error) when (error.Message == "STUDIO_LOCAL_PROJECT_READ_ONLY") { }
+        session.Disconnect();
+        check(!session.IsAuthenticated && session.Member is null, "disconnect revokes the in-memory local session");
     }
 
     private static async Task ReopenAsync(Action<bool, string> check, StudioDevelopmentFiles local, string runtime,

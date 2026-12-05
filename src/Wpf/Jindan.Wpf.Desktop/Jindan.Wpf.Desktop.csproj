@@ -6,6 +6,9 @@
     <StudioDevelopmentAppDirectory Condition="'$(StudioDevelopmentRoot)' != '' and '$(StudioDevelopmentAppDirectory)' == ''">$(StudioDevelopmentRoot)/src/ReportStudio.App/bin/Debug/net10.0-windows</StudioDevelopmentAppDirectory>
     <StudioReferenceRoot Condition="'$(StudioDevelopmentRoot)' != ''">$(StudioDevelopmentAppDirectory)</StudioReferenceRoot>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Debug' and '$(StudioDevelopmentRoot)' != '' and '$(BuildInstalledLayout)' != 'true'">
+    <DefineConstants>$(DefineConstants);STUDIO_LOCAL_DEVELOPMENT</DefineConstants>
+  </PropertyGroup>
   <ItemGroup Condition="'$(StudioDevelopmentRoot)' != ''">
     <AssemblyMetadata Include="StudioDevelopmentRoot" Value="$(StudioDevelopmentRoot)" />
     <AssemblyMetadata Include="StudioDevelopmentAppDirectory" Value="$(StudioDevelopmentAppDirectory)" />
@@ -25,8 +28,8 @@
     <ProjectReference Include="../../Jindan.Update/Jindan.Update.csproj" />
     <ProjectReference Include="../Jindan.Wpf.Shared/Jindan.Wpf.Shared.csproj" />
     <ProjectReference Include="../Jindan.Startup.Server/Jindan.Startup.Server.csproj" />
-    <ProjectReference Include="../Jindan.Wpf.Login/Jindan.Wpf.Login.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="../Jindan.Wpf.Projects/Jindan.Wpf.Projects.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../Jindan.Wpf.Login/Jindan.Wpf.Login.csproj" ReferenceOutputAssembly="false" OutputItemType="StartupModule" />
+    <ProjectReference Include="../Jindan.Wpf.Projects/Jindan.Wpf.Projects.csproj" ReferenceOutputAssembly="false" OutputItemType="StartupModule" />
     <EmbeddedResource Include="CodexPolicy.json" LogicalName="CodexPolicy.json" />
     <EmbeddedResource Include="CodexDevelopmentPolicy.json" LogicalName="CodexDevelopmentPolicy.json" />
     <EmbeddedResource Include="CodexDevelopmentCatalog.json" LogicalName="CodexDevelopmentCatalog.json" />
@@ -35,7 +38,6 @@
     <EmbeddedResource Include="../../Jindan.Desktop/Assets/server-public.json" LogicalName="server-public.json" />
   </ItemGroup>
   <Target Name="CopyStartupModules" AfterTargets="Build">
-  <ItemGroup><StartupModule Include="../Jindan.Wpf.Login/bin/$(Configuration)/$(TargetFramework)/Jindan.Wpf.Login.dll;../Jindan.Wpf.Projects/bin/$(Configuration)/$(TargetFramework)/Jindan.Wpf.Projects.dll" /></ItemGroup>
     <Copy SourceFiles="@(StartupModule)" DestinationFolder="$(TargetDir)modules" SkipUnchangedFiles="true" />
   </Target>
   <Target Name="RequireReportStudioPackage" BeforeTargets="ResolveAssemblyReferences">

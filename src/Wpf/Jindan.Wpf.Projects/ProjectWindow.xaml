@@ -24,8 +24,8 @@
    <Border Background="{StaticResource ProjectEditorBrush}" BorderBrush="{StaticResource ProjectLineBrush}" BorderThickness="0,0,1,0" Padding="16">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
      <StackPanel>
-      <TextBlock Text="새 프로젝트" Style="{StaticResource SectionTitle}" Foreground="{StaticResource ProjectHeadingBrush}" />
-      <StackPanel IsEnabled="{Binding CanEdit}">
+      <TextBlock x:Name="EditorHeading" Text="새 프로젝트" Style="{StaticResource SectionTitle}" Foreground="{StaticResource ProjectHeadingBrush}" />
+      <StackPanel x:Name="ProjectEditor" IsEnabled="{Binding CanEdit}">
        <TextBlock Text="프로젝트명 *" Style="{StaticResource FieldLabel}" />
        <ui:TextBox x:Name="ProjectName" Height="32" MaxLength="300" PlaceholderText="프로젝트명을 입력하세요" Margin="0,0,0,10" AutomationProperties.Name="프로젝트명" />
        <Grid Margin="0,0,0,10">
@@ -37,7 +37,7 @@
        <ui:TextBox x:Name="Description" Height="62" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" MaxLength="100000" AutomationProperties.Name="프로젝트 내용" />
       </StackPanel>
       <WrapPanel Margin="0,12,0,0">
-       <ui:Button Content="{Binding CreateLabel}" IsEnabled="{Binding CanAct}" Click="Create" Margin="0,0,6,6" AutomationProperties.AutomationId="CreateProject" />
+       <ui:Button x:Name="CreateButton" Content="{Binding CreateLabel}" IsEnabled="{Binding CanAct}" Click="Create" Margin="0,0,6,6" AutomationProperties.AutomationId="CreateProject" />
        <ui:Button Content="열기" Appearance="Primary" IsEnabled="{Binding CanOpen}" Click="Open" IsDefault="True" Margin="0,0,6,6" AutomationProperties.AutomationId="OpenProject" />
        <ui:Button x:Name="ExitButton" Content="취소 (나가기)" Click="Exit" Margin="0,0,0,6" />
       </WrapPanel>
@@ -51,14 +51,14 @@
      <DataGrid x:Name="ProjectList" Grid.Row="1" Style="{StaticResource CompactGrid}" Background="{StaticResource ProjectListBrush}" RowBackground="#F8FAFD" AlternatingRowBackground="#EDF2F8" HorizontalGridLinesBrush="{StaticResource ProjectLineBrush}" ColumnHeaderStyle="{StaticResource ProjectColumnHeader}" ItemsSource="{Binding Projects}" SelectedItem="{Binding Selected}" IsEnabled="{Binding CanAct}" MouseDoubleClick="OpenByDoubleClick" AutomationProperties.Name="기존 프로젝트 목록">
       <DataGrid.Columns>
        <DataGridTextColumn Header="프로젝트명" Binding="{Binding Name}" Width="*" MinWidth="160" ElementStyle="{StaticResource SingleLineCell}" />
-       <DataGridTextColumn Header="파일 경로" Binding="{Binding FileLocation}" Width="1.2*" MinWidth="160" ElementStyle="{StaticResource SingleLineCell}" />
+       <DataGridTextColumn x:Name="FileLocationColumn" Header="파일 경로" Binding="{Binding FileLocation}" Width="1.2*" MinWidth="160" ElementStyle="{StaticResource SingleLineCell}" />
       </DataGrid.Columns>
      </DataGrid>
      <StackPanel Grid.Row="2" Margin="0,10,0,8"><TextBlock Text="{Binding Notice}" TextWrapping="Wrap" FontSize="12" AutomationProperties.LiveSetting="Polite" /><TextBlock x:Name="FileNotice" TextWrapping="Wrap" FontSize="12" Foreground="#355078" AutomationProperties.LiveSetting="Polite" /></StackPanel>
      <WrapPanel Grid.Row="3">
       <ui:Button Content="새로고침" Click="Refresh" IsEnabled="{Binding CanAct}" Margin="0,0,6,4" />
       <ui:Button x:Name="FileOpenButton" Content="파일 열기…" Click="OpenProjectFile" IsEnabled="{Binding CanAct}" Margin="0,0,6,4" />
-      <ui:Button Content="프로젝트 저장…" Click="SaveProjectFile" IsEnabled="{Binding CanOpen}" Margin="0,0,0,4" />
+      <ui:Button x:Name="FileSaveButton" Content="프로젝트 저장…" Click="SaveProjectFile" IsEnabled="{Binding CanOpen}" Margin="0,0,0,4" />
       <ui:Button Content="다시 로그인" Click="LoginAgain" Visibility="{Binding RequiresLogin, Converter={StaticResource BoolVisibility}}" Margin="8,0,0,0" />
      </WrapPanel>
     </Grid>
