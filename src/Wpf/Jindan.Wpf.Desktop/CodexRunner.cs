@@ -17,7 +17,18 @@ internal sealed class CodexRunner(CodexReportEditAgent member) : IStudioAiRunner
         Jindan.Contracts.DiagnosticLog.Write("host", "ai.request", phase, ReportAiDiagnostics.Code(error),
             ctx: new() { ["operation"] = job is {} kind ? ReportAiDiagnostics.Operation(kind) : null, ["items"] = items, ["stage"]=stage?.ToString() },
             elapsedMs: elapsedMs);
-    public void ObserveAnswer(AiJob job, AiAnswer answer, long elapsedMs)
+    public void ObserveAnswer(AiJob job, AiAnswer answer, long elapsedMs) => ObserveAnswer(job, answer, elapsedMs, 0);
+
+    public void ObserveAnswer(AiRequest request, AiAnswer answer, long elapsedMs)
+    {
+        var corrections = request.Kind == AiJob.HarnessReview && request.Rule is "differentText" or "ocrTextReview" &&
+            answer is { Decisions: [var decision], Operations: [] } && decision.TargetItemId == request.IssueId &&
+            decision is { Verdict: "ocr", Confidence: "high" } && !string.IsNullOrWhiteSpace(decision.Reason) &&
+            decision.EvidenceIds.Contains("source") && decision.EvidenceIds.Contains("draft") ? 1 : 0;
+        ObserveAnswer(request.Kind, answer, elapsedMs, corrections);
+    }
+
+    private void ObserveAnswer(AiJob job, AiAnswer answer, long elapsedMs, int corrections)
     {
         if (job != AiJob.HarnessReview)
         {
@@ -32,7 +43,8 @@ internal sealed class CodexRunner(CodexReportEditAgent member) : IStudioAiRunner
         {
             ["operation"] = ReportAiDiagnostics.Operation(job), ["items"] = answer.Decisions.Length,
             ["confirmed"] = confirmed,
-            ["discarded"] = answer.Decisions.Count(decision => !proposed.Contains(decision.TargetItemId)) - confirmed,
+            ["correctionNeeded"] = corrections,
+            ["discarded"] = answer.Decisions.Count(decision => !proposed.Contains(decision.TargetItemId)) - confirmed - corrections,
             ["proposed"] = proposed.Count, ["adopted"] = 0
         });
     }
