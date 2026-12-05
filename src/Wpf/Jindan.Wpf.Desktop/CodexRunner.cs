@@ -17,6 +17,25 @@ internal sealed class CodexRunner(CodexReportEditAgent member) : IStudioAiRunner
         Jindan.Contracts.DiagnosticLog.Write("host", "ai.request", phase, ReportAiDiagnostics.Code(error),
             ctx: new() { ["operation"] = job is {} kind ? ReportAiDiagnostics.Operation(kind) : null, ["items"] = items, ["stage"]=stage?.ToString() },
             elapsedMs: elapsedMs);
+    public void ObserveAnswer(AiJob job, AiAnswer answer, long elapsedMs)
+    {
+        if (job != AiJob.HarnessReview)
+        {
+            ObserveRequest("success",job,null,answer.Decisions.Length,elapsedMs);
+            return;
+        }
+        var proposed = answer.Operations.Select(op => op.TargetItemId).ToHashSet(StringComparer.Ordinal);
+        var confirmed = answer.Decisions.Count(decision => !proposed.Contains(decision.TargetItemId) &&
+            decision is { Verdict: "valid", Confidence: "medium" or "high" } &&
+            decision.EvidenceIds.Contains("source") && decision.EvidenceIds.Contains("draft"));
+        Jindan.Contracts.DiagnosticLog.Write("host","ai.request","success",elapsedMs:elapsedMs,ctx:new()
+        {
+            ["operation"] = ReportAiDiagnostics.Operation(job), ["items"] = answer.Decisions.Length,
+            ["confirmed"] = confirmed,
+            ["discarded"] = answer.Decisions.Count(decision => !proposed.Contains(decision.TargetItemId)) - confirmed,
+            ["proposed"] = proposed.Count, ["adopted"] = 0
+        });
+    }
     internal static readonly string[] Policy=LoadPolicy();
     // Admission requires a loopback outbound tool inspection (tests/CodexCompatibility).
     // 0.171.0-alpha.13.2 still advertises functions.exec in input.additional_tools.

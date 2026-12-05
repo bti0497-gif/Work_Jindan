@@ -14,6 +14,11 @@ internal static class DevelopmentStudioChecks
     private sealed class Replay : IStudioAiRunner
     {
         internal int Requests { get; private set; }
+        internal int Decisions { get; private set; }
+        public void ObserveRequest(string phase,AiJob? job,AiError? error,int items,long elapsedMs,AiRequestStage? stage=null)
+        {
+            if (phase=="success" && job==AiJob.HarnessReview) Decisions=items;
+        }
         public Task<AiStatus> StatusAsync(CancellationToken ct) => Task.FromResult(AiStatus.Connected);
         public async Task<AiAnswer> RunAsync(AiRequest request, IReadOnlyList<byte[]> images, Func<string, Task> progress, CancellationToken ct)
         {
@@ -67,6 +72,7 @@ internal static class DevelopmentStudioChecks
         {
             await child.WaitForExitAsync(limit.Token);
             check(child.ExitCode == 0 && replay.Requests == 1, "parent-bound Studio connection completes one harness.review v2 request with two PNGs");
+            check(replay.Decisions == 1, "a successful advisory answer records its decision even with zero operations");
         }
         finally
         {
