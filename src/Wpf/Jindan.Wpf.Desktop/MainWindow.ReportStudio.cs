@@ -31,7 +31,7 @@ public partial class MainWindow
         subscriptionDialog = operation;
         try
         {
-            await SubscriptionWindow.ConnectAsync(this,new CodexReportEditAgent(member.Id, StudioDevelopmentCodex.Read(App.Installation)),operation.Token,showConnected:true);
+            await SubscriptionWindow.ConnectAsync(this, ReportAgent(member), operation.Token, showConnected: true);
         }
         catch (OperationCanceledException caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); }
         catch (Exception caughtFailure) { DiagnosticLog.Caught("host", caughtFailure); MessageBox.Show(this, "구독 연결을 확인하지 못했습니다. " + BasicMode, "내 AI 구독"); }
@@ -39,6 +39,9 @@ public partial class MainWindow
     }
 
     private async void OpenReportStudio(object sender, RoutedEventArgs e) => await OpenReportStudioAsync();
+
+    private CodexReportEditAgent ReportAgent(StartupMember member) =>
+        new(member.Id, StudioDevelopmentCodex.Read(App.Installation, server is IStudioLocalDevelopmentSignIn));
 
     private async Task OpenReportStudioAsync(DriveEntry? first = null)
     {
@@ -127,7 +130,7 @@ public partial class MainWindow
             Interlocked.CompareExchange(ref revocationCode, code, null);
             return false;
         }
-        var agent = new CodexReportEditAgent(member.Id, StudioDevelopmentCodex.Read(installed));
+        var agent = ReportAgent(member);
         if (!Authorized()) throw new OperationCanceledException();
         var bridge=workspace==null?null:new ReportSourceBridge(data,workspace,Authorized);
         bridge?.Prepare();
@@ -139,6 +142,7 @@ public partial class MainWindow
         // The studio runs beside the main window; the host stays usable while it is open.
         context.Trace("studio.open", "success");
         var aiLifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var warmup = development == null ? Task.CompletedTask : Task.Run(() => agent.WarmDevelopmentCliAsync(aiLifetime.Token));
         var agentService = ReportAiBridge.ServeAsync(owned.ProcessId, Authorized, agent, aiLifetime.Token);
         var aiV2 = StudioAiHost.ServeAsync(owned.ProcessId, Authorized, new CodexRunner(agent), aiLifetime.Token);
         var importService=bridge?.Serve(owned.ProcessId,token=>Jindan.Modules.Files.ReportDrivePicker.Pick(this,workspace!,token),aiLifetime.Token)??Task.CompletedTask;
@@ -146,7 +150,7 @@ public partial class MainWindow
         finally
         {
             sources = null;
-            await ReportStudioSessions.StopServicesAsync(aiLifetime, agentService, aiV2, importService);
+            await ReportStudioSessions.StopServicesAsync(aiLifetime, agentService, aiV2, importService, warmup);
         }
         var reason = owned.ExitCode switch
         {

@@ -19,7 +19,7 @@ internal interface IReportSubscription
 
 internal sealed class CodexReportEditAgent(string memberId, StudioDevelopmentCodex? development = null) : IReportSubscription
 {
-    private readonly string profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+    private readonly string profile = development?.Profile ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "Jindan", "AI", Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(memberId))));
 
     internal string? SelectedExecutable => development?.Executable ?? FindCodex();
@@ -64,6 +64,21 @@ internal sealed class CodexReportEditAgent(string memberId, StudioDevelopmentCod
         var result = await RunAsync(executable, ["--version"], Path.GetTempPath(), null, token).ConfigureAwait(false);
         var version = result.Output.Trim();
         return result.Code == 0 && (development != null ? version == StudioDevelopmentCodex.Version : CodexRunner.IsSupported(version));
+    }
+
+    internal async Task WarmDevelopmentCliAsync(CancellationToken ct)
+    {
+        if (development is null) return;
+        try { await IsSupportedAsync(development.Executable, ct).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (OperationCanceledException error)
+        {
+            DiagnosticLog.Write("host", "ai.connect", "info", "AI_CHECK_TIMEOUT", error, new() { ["stage"] = "cli.verify" });
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            DiagnosticLog.Write("host", "ai.connect", "info", "AI_CLI_EXECUTION", error, new() { ["stage"] = "cli.verify" });
+        }
     }
     private const string Schema = """
         {"type":"object","additionalProperties":false,"required":["message","replacement"],

@@ -37,10 +37,22 @@ internal static class Program
                 Console.WriteLine($"PASS TOTAL {passed}; synthetic development connection");
                 return 0;
             }
+            if (args is ["--studio-development-profile"])
+            {
+                DevelopmentStudioChecks.ProbeLocalProfileAsync(Check).GetAwaiter().GetResult();
+                Console.WriteLine($"PASS TOTAL {passed}; configured developer subscription status");
+                return 0;
+            }
             if (args is ["--studio-ai-replay", var fixture])
             {
                 StudioAiReplayChecks.RunAsync(fixture, Check).GetAwaiter().GetResult();
                 Console.WriteLine($"PASS TOTAL {passed}; local captured-request replay");
+                return 0;
+            }
+            if (args is ["--studio-development-live-replay", var approvedFixture])
+            {
+                StudioAiReplayChecks.RunAsync(approvedFixture, Check, liveDevelopment: true).GetAwaiter().GetResult();
+                Console.WriteLine($"PASS TOTAL {passed}; approved development subscription replay");
                 return 0;
             }
             if (args is ["--ai-runner"])

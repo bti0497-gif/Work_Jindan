@@ -14,6 +14,7 @@
     <AssemblyMetadata Include="StudioDevelopmentAppDirectory" Value="$(StudioDevelopmentAppDirectory)" />
     <AssemblyMetadata Include="StudioDevelopmentNode" Value="$(StudioDevelopmentNode)" />
     <AssemblyMetadata Include="StudioDevelopmentCodexExe" Value="$(StudioDevelopmentCodexExe)" Condition="'$(StudioDevelopmentCodexExe)' != ''" />
+    <AssemblyMetadata Include="StudioDevelopmentCodexHome" Value="$(StudioDevelopmentCodexHome)" Condition="'$(StudioDevelopmentCodexHome)' != ''" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Jindan.Wpf.Startup.Tests" />
@@ -46,6 +47,7 @@
     <Error Condition="'$(StudioDevelopmentAppDirectory)' != '' and '$(StudioDevelopmentRoot)' == ''" Text="StudioDevelopmentAppDirectory requires a Studio Debug checkout." />
     <Error Condition="'$(StudioDevelopmentRoot)' != '' and (!Exists('$(StudioReferenceRoot)/ReportStudio.App.dll') or !Exists('$(StudioDevelopmentNode)') or !Exists('$(StudioDevelopmentRoot)/src/Jindan.Report.Worker/worker.mjs'))" Text="Build the Studio checkout in Debug and supply an explicit Node executable in StudioDevelopmentNode." />
     <Error Condition="'$(StudioDevelopmentCodexExe)' != '' and ('$(StudioDevelopmentRoot)' == '' or !Exists('$(StudioDevelopmentCodexExe)'))" Text="StudioDevelopmentCodexExe requires a Studio Debug checkout and an existing CLI file." />
+    <Error Condition="'$(StudioDevelopmentCodexHome)' != '' and ('$(StudioDevelopmentRoot)' == '' or '$(StudioDevelopmentCodexExe)' == '' or !Exists('$(StudioDevelopmentCodexHome)'))" Text="StudioDevelopmentCodexHome requires a Studio Debug checkout, an explicit CLI, and the existing development profile directory." />
   </Target>
   <Target Name="CopyReportStudio" AfterTargets="Build" Condition="'$(BuildInstalledLayout)' != 'true' and '$(StudioDevelopmentRoot)' == ''">
   <ItemGroup><StudioFiles Include="$(StudioPackageRoot)/**/*" /></ItemGroup>

@@ -1,4 +1,5 @@
 using System.IO;
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Jindan.Contracts;
@@ -114,6 +115,31 @@ internal static class DevelopmentStudioChecks
         catch (InvalidOperationException error) when (error.Message == "STUDIO_LOCAL_PROJECT_READ_ONLY") { }
         session.Disconnect();
         check(!session.IsAuthenticated && session.Member is null, "disconnect revokes the in-memory local session");
+    }
+
+    internal static async Task ProbeLocalProfileAsync(Action<bool, string> check)
+    {
+        var configured = StudioDevelopmentCodex.Read(null, localSession: true)
+            ?? throw new InvalidOperationException("The development CLI is missing.");
+        if (configured.Profile is not { } profile)
+            throw new InvalidOperationException("Build with the approved development profile.");
+        var local = new CodexReportEditAgent("studio-local-development", configured);
+        var ordinary = new CodexReportEditAgent("ordinary-synthetic", StudioDevelopmentCodex.Read(null));
+        var localProcess = new ProcessStartInfo(configured.Executable);
+        var ordinaryProcess = new ProcessStartInfo(configured.Executable);
+        local.SetMemberEnvironment(localProcess);
+        ordinary.SetMemberEnvironment(ordinaryProcess);
+        check(localProcess.Environment["CODEX_HOME"] == profile &&
+            ordinaryProcess.Environment["CODEX_HOME"] != profile &&
+            StudioDevelopmentCodex.Read("installed-fixture", localSession: true) is null,
+            "the approved profile is scoped to the explicit local Debug session");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(115));
+        var warmup = Stopwatch.StartNew();
+        await local.WarmDevelopmentCliAsync(timeout.Token);
+        var coldMs = warmup.ElapsedMilliseconds;
+        var checkClock = Stopwatch.StartNew();
+        var connection = await local.CheckConnectionAsync(timeout.Token);
+        check(connection.Status == AiStatus.Connected, $"the local Debug CLI reports a connected subscription (warmup {coldMs} ms, status {checkClock.ElapsedMilliseconds} ms)");
     }
 
     private static async Task ReopenAsync(Action<bool, string> check, StudioDevelopmentFiles local, string runtime,

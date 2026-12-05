@@ -23,7 +23,7 @@ internal static class StudioAiReplayChecks
             return File.ReadAllBytes(Path.Combine(dir, file));
         }).ToArray();
 
-    internal static async Task RunAsync(string fixtureDirectory, Action<bool, string> check)
+    internal static async Task RunAsync(string fixtureDirectory, Action<bool, string> check, bool liveDevelopment = false)
     {
         var local = StudioDevelopmentFiles.Read(null) ?? throw new InvalidOperationException("Use the matching Studio Debug checkout.");
         var dir = Path.GetFullPath(fixtureDirectory);
@@ -32,16 +32,28 @@ internal static class StudioAiReplayChecks
             fixture.Request.Evidence.Length == 2 && fixture.Request.Evidence.All(e => e.Region != null),
             "captured harness request has two bound image regions");
         var context = new StudioContext("synthetic", "project:studio-ai-replay", Project, local.Root, local.Node, dir);
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(liveDevelopment ? 150 : 35));
+        var runner = new Replay(fixture, Images(dir, fixture));
+        IStudioAiRunner executor = runner;
+        if (liveDevelopment)
+        {
+            var cli = StudioDevelopmentCodex.Read(null, localSession: true);
+            if (cli?.Profile == null)
+                throw new InvalidOperationException("Build with the approved development profile.");
+            var agent = new CodexReportEditAgent("studio-local-development", cli);
+            await agent.WarmDevelopmentCliAsync(limit.Token);
+            executor = new CodexRunner(agent);
+        }
         using var child = await StudioHost.StartAsync(Environment.ProcessPath!, typeof(StudioAiReplayChecks).Assembly.Location,
             context, () => true, limit.Token);
-        var runner = new Replay(fixture, Images(dir, fixture));
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
-        var service = StudioAiHost.ServeAsync(child.ProcessId, () => true, runner, lifetime.Token);
+        var service = StudioAiHost.ServeAsync(child.ProcessId, () => true, executor, lifetime.Token);
         try
         {
             await child.WaitForExitAsync(limit.Token);
-            check(child.ExitCode == 0 && runner.Completed, "two captured PNGs traverse the v2 pipe and the CLI transcript parser");
+            check(child.ExitCode == 0 && (runner.Completed || liveDevelopment),
+                liveDevelopment ? "the approved two-PNG request returns a valid answer through the local Debug subscription"
+                    : "two captured PNGs traverse the v2 pipe and the CLI transcript parser");
         }
         finally
         {

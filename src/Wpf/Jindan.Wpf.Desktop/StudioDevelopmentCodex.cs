@@ -9,7 +9,7 @@ using Jindan.Contracts;
 
 namespace Jindan.Fluent.Desktop;
 
-internal sealed record StudioDevelopmentCodex(string Executable)
+internal sealed record StudioDevelopmentCodex(string Executable, string? Profile = null)
 {
     // Official @openai/codex 0.173.0 Windows x64 binary, tested with the embedded model and policy.
     internal const string Version = "codex-cli 0.173.0";
@@ -25,12 +25,17 @@ internal sealed record StudioDevelopmentCodex(string Executable)
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetFileInformationByHandleEx(SafeFileHandle handle, int kind, out FileTimes times, uint size);
 
-    internal static StudioDevelopmentCodex? Read(string? installation)
+    internal static StudioDevelopmentCodex? Read(string? installation, bool localSession = false)
     {
         if (installation != null) return null;
-        var value = typeof(StudioDevelopmentCodex).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
-            .SingleOrDefault(item => item.Key == "StudioDevelopmentCodexExe")?.Value;
-        return Path.IsPathFullyQualified(value ?? "") ? new(value!) : null;
+        var metadata = typeof(StudioDevelopmentCodex).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>();
+        var executable = metadata.SingleOrDefault(item => item.Key == "StudioDevelopmentCodexExe")?.Value;
+        if (!Path.IsPathFullyQualified(executable ?? "")) return null;
+        var profile = localSession ? metadata.SingleOrDefault(item => item.Key == "StudioDevelopmentCodexHome")?.Value : null;
+        if (profile != null && (!Path.IsPathFullyQualified(profile) ||
+            profile.StartsWith(@"\\", StringComparison.Ordinal) || profile.StartsWith("//", StringComparison.Ordinal)))
+            throw new InvalidDataException("The development Codex profile must use an absolute local path.");
+        return new(executable!, profile);
     }
 
     internal async Task<bool> IsVerifiedAsync(Func<CancellationToken, Task<bool>> checkVersion, CancellationToken ct)
