@@ -15,9 +15,9 @@ internal static partial class ProjectWorkspaceChecks
     static void ExerciseExplorer(ProjectExplorer explorer,ListView list,Fixture fixture,TreeViewItem root,Action layout,Action<bool,string> check)
     {
         var path=Directory.CreateDirectory(Path.GetFullPath("artifacts/explorer-library-1128")).FullName;
-        void Until(Func<bool> ready){
+        void Until(Func<bool> ready,int seconds=25){
             var timer=System.Diagnostics.Stopwatch.StartNew();
-            while(!ready() && timer.Elapsed.TotalSeconds<25){layout();Thread.Sleep(12);}
+            while(!ready() && timer.Elapsed.TotalSeconds<seconds){layout();Thread.Sleep(12);}
             layout();
         }
         void SendKey(UIElement element,Key key){
@@ -54,10 +54,17 @@ internal static partial class ProjectWorkspaceChecks
             image.Render(surface);var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(image));
             using var file=File.Create(Path.Combine(path,name+".png"));png.Save(file);
         }
-        root.IsSelected=true;layout();list.SelectedIndex=1;
-        Until(()=>All<Image>(explorer).Any(i=>i.Source is BitmapSource { PixelWidth: >100 }));
-        check(All<Image>(explorer).Any(i=>i.Source is BitmapSource { PixelWidth: >100 }),"PDF first page rendered by bundled PDF.js from synthetic bytes");
-        var sourceImage=(BitmapSource)All<Image>(explorer).First(i=>i.Source is BitmapSource { PixelWidth: >100 }).Source;
+        root.IsSelected=true;layout();
+        list.SelectedItem=list.Items.Cast<DriveEntry>().Single(entry=>entry.Id=="report");
+        BitmapSource? PdfPage()=>All<Image>(explorer).Select(image=>image.Source).OfType<BitmapSource>()
+            .FirstOrDefault(image=>image.PixelWidth>100);
+        bool PreviewFailed()=>All<TextBlock>(explorer).Any(text=>text.Text=="미리보기 없음");
+        // The PDF worker allows 45 seconds after process start. Allow time for startup and UI dispatch as well.
+        Until(()=>PdfPage()!=null || PreviewFailed(),55);
+        var sourceImage=PdfPage()??throw new InvalidOperationException(PreviewFailed()
+            ? "The bundled PDF worker reported a preview failure for the synthetic document."
+            : "The explorer did not show the synthetic PDF preview before the test deadline.");
+        check(true,"PDF first page rendered by bundled PDF.js from synthetic bytes");
         var bgra=new FormatConvertedBitmap(sourceImage,PixelFormats.Bgra32,null,0);
         byte[] Pixel(double x,double y){var pixel=new byte[4];bgra.CopyPixels(new Int32Rect((int)(bgra.PixelWidth*x),(int)(bgra.PixelHeight*y),1,1),pixel,4,0);return pixel;}
         check(Pixel(.5,.8).All(b=>b==255) && Pixel(.5,.16)[0]>Pixel(.5,.16)[2],"PDF thumbnail retains opaque white paper and coloured header");

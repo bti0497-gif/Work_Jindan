@@ -178,7 +178,7 @@ internal static class Program
         var startupPicker = new ProjectWindow(server, context);
         Check(RequestProjectClose(startupPicker) && !context.ExitRequested, "initial project picker still requires exit confirmation");
         Check(!typeof(LoginModule).Assembly.GetReferencedAssemblies().Any(a => a.Name == "Jindan.Wpf.Projects") && !typeof(ProjectsModule).Assembly.GetReferencedAssemblies().Any(a => a.Name == "Jindan.Wpf.Login"), "feature DLLs do not reference each other");
-        var hostPath = Path.GetFullPath("src/Wpf/Jindan.Wpf.Desktop/bin/Debug/net10.0-windows");
+        var hostPath = AppContext.BaseDirectory;
         var loader = new StartupModuleLoader(hostPath);
         Check(loader.Get("login").Id == "login" && loader.Get("projects").Id == "projects", "host loads the two feature DLLs from explicit module inventory");
         Check(!File.Exists(Path.Combine(hostPath, "Jindan.Wpf.Desktop.exe")), "no packaged EXE was produced");
