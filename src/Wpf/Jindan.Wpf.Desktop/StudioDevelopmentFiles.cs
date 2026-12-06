@@ -8,7 +8,8 @@ namespace Jindan.Fluent.Desktop;
 
 internal sealed record StudioDevelopmentFiles(string Root, string Node, string Entry)
 {
-    internal string SessionsDirectory => Path.Combine(Root, "artifacts", "completion", "p3-host");
+    internal string SessionsDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "Deojon", "Jindan", "studio-development-sessions");
 
     internal static StudioDevelopmentFiles? Read(string? installation)
     {

@@ -46,7 +46,8 @@ internal static class DevelopmentStudioChecks
         check(DiagnosticLog.IsTransferable(timing.RootElement), "the host accepts Studio's numeric phase timings in a diagnostic bundle");
         var local = StudioDevelopmentFiles.Read(null) ?? throw new InvalidOperationException("Build with a Studio Debug checkout.");
         check(File.Exists(local.Entry) && File.Exists(local.Node) && StudioDevelopmentFiles.Read("installed-fixture") == null &&
-            Path.GetRelativePath(local.Root, local.SessionsDirectory) == Path.Combine("artifacts", "completion", "p3-host"),
+            Path.GetRelativePath(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), local.SessionsDirectory) ==
+                Path.Combine("Deojon", "Jindan", "studio-development-sessions"),
             "Debug host binds the verified Studio build and keeps installed resolution separate");
         await LocalLoginAsync(check);
         var runtime = Environment.ProcessPath!;

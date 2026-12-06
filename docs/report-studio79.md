@@ -22,7 +22,7 @@ $node = (Get-Command node.exe -CommandType Application).Source
 ./.tools/dotnet/dotnet.exe tests/Jindan.Wpf.Startup.Tests/bin/Debug/net10.0-windows/Jindan.Wpf.Startup.Tests.dll --studio-development
 ```
 
-이 빌드는 스튜디오 작업 트리에서 실행 파일과 워커를 찾고 두 앱의 연결 DLL 및 계약 DLL이 일치하는지 확인합니다. 개발 옵션은 미설치 Debug 실행에만 적용되고 작업 파일은 스튜디오 저장소의 `artifacts/completion/p3-host` 아래에 생성됩니다. 실제 개발앱에서도 로그인 후 권한이 있는 프로젝트에서 **보고서 스튜디오**를 열고, 2탭 쪽 대조 화면에서 **AI 검토·재재현**을 실행합니다.
+이 빌드는 스튜디오 작업 트리에서 실행 파일과 워커를 찾고 두 앱의 연결 DLL 및 계약 DLL이 일치하는지 확인합니다. 개발 옵션은 미설치 Debug 실행에만 적용되며 세션 작업 파일은 `%LOCALAPPDATA%/Deojon/Jindan/studio-development-sessions` 아래에 생성됩니다. 저장한 작성본과 검토 기록은 기존 프로젝트별 이력에서 열립니다. 실제 개발앱에서도 로그인 후 권한이 있는 프로젝트에서 **보고서 스튜디오**를 열고, 2탭 쪽 대조 화면에서 **AI 검토·재재현**을 실행합니다.
 
 `--studio-development`는 부모 프로세스에 연결된 시험 자식에서 합성 PNG 두 장과 `harness.review` v2의 요청·답변을 확인합니다.
 같은 호스트에서 정상 종료(0), 권한 회수(22), 비정상 종료(2) 뒤 스튜디오를 연달아 다시 열고, 실패한 시작도 실행 슬롯을 반납하는지 검사합니다.
